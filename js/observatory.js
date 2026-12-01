@@ -5,6 +5,44 @@ const DOME_CENTER_X = LOGICAL_WIDTH * 0.5;
 const DOME_CENTER_Y = LOGICAL_HEIGHT * 0.52;
 const DOME_RADIUS = 315;
 
+// Eclipse & shadow zone geometry (dark navy, violet, golden sunlight palette)
+const ECLIPSE_POS = { x: 82, y: 92 };
+const SHADOW_CENTER = { x: 870, y: 385 };
+const PENUMBRA_RADII = { rx: 325, ry: 235 };
+const UMBRA_RADII = { rx: 165, ry: 118 };
+
+// Chamfered octagonal stone balcony terrace bounds (keeps all playable sectors on deck)
+const BALCONY_BOUNDS = {
+  left: 28,
+  right: 1252,
+  top: 64,
+  bottom: 696,
+  chamferX: 148,
+  chamferY: 121,
+};
+
+const SUNLIGHT_MOTES = createSunlightMotes(20);
+
+function createSunlightMotes(count) {
+  const motes = [];
+  let seed = 9173;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < count; i += 1) {
+    motes.push({
+      dist: 130 + rand() * 680,
+      offsetNorm: (rand() - 0.5) * 1.4,
+      radius: 1.1 + rand() * 1.9,
+      alpha: 0.25 + rand() * 0.45,
+      speed: 0.6 + rand() * 1.1,
+      phase: rand() * Math.PI * 2,
+    });
+  }
+  return motes;
+}
+
 /**
  * Generates deterministic background stars inside the observatory sky.
  * @param {number} count
@@ -25,56 +63,215 @@ export function createStarfield(count = 110) {
       baseAlpha: 0.25 + rand() * 0.65,
       phase: rand() * Math.PI * 2,
       speed: 0.8 + rand() * 1.8,
+      tint: rand() > 0.78 ? 'gold' : rand() > 0.45 ? 'violet' : 'cool',
     });
   }
   return stars;
 }
 
 /**
- * Draws the dark observatory-dome backdrop, starfield, astrolabe rings, and slit ribs.
+ * Traces the chamfered octagonal observatory balcony terrace path.
  * @param {CanvasRenderingContext2D} ctx
- * @param {Array} stars
- * @param {number} time
+ * @param {number} [inset]
  */
-export function renderObservatoryBackdrop(ctx, stars, time) {
-  // Deep night sky gradient
+function traceBalconyPath(ctx, inset = 0) {
+  const l = BALCONY_BOUNDS.left + inset;
+  const r = BALCONY_BOUNDS.right - inset;
+  const t = BALCONY_BOUNDS.top + inset;
+  const b = BALCONY_BOUNDS.bottom - inset;
+  const cx = Math.max(24, BALCONY_BOUNDS.chamferX - inset * 0.45);
+  const cy = Math.max(24, BALCONY_BOUNDS.chamferY - inset * 0.45);
+
+  ctx.beginPath();
+  ctx.moveTo(l + cx, t);
+  ctx.lineTo(r - cx, t);
+  ctx.lineTo(r, t + cy);
+  ctx.lineTo(r, b - cy);
+  ctx.lineTo(r - cx, b);
+  ctx.lineTo(l + cx, b);
+  ctx.lineTo(l, b - cy);
+  ctx.lineTo(l, t + cy);
+  ctx.closePath();
+}
+
+/**
+ * Renders the deep navy and violet night sky, stars, and upper-left solar eclipse.
+ */
+function renderEclipseSky(ctx, stars, time) {
   const skyGrad = ctx.createRadialGradient(
-    DOME_CENTER_X,
-    DOME_CENTER_Y - 40,
-    40,
+    ECLIPSE_POS.x + 80,
+    ECLIPSE_POS.y + 40,
+    30,
     DOME_CENTER_X,
     DOME_CENTER_Y,
-    760
+    920
   );
-  skyGrad.addColorStop(0, '#101d3a');
-  skyGrad.addColorStop(0.55, '#081022');
-  skyGrad.addColorStop(1, '#04070f');
+  skyGrad.addColorStop(0, '#2a1c4d');
+  skyGrad.addColorStop(0.32, '#131638');
+  skyGrad.addColorStop(0.68, '#090e24');
+  skyGrad.addColorStop(1, '#040611');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  // Twinkling starfield
   for (const star of stars) {
     const twinkle = 0.55 + 0.45 * Math.sin(time * star.speed + star.phase);
-    ctx.fillStyle = `rgba(214, 232, 255, ${(star.baseAlpha * twinkle).toFixed(3)})`;
+    const alpha = (star.baseAlpha * twinkle).toFixed(3);
+    if (star.tint === 'gold') {
+      ctx.fillStyle = `rgba(255, 224, 148, ${alpha})`;
+    } else if (star.tint === 'violet') {
+      ctx.fillStyle = `rgba(196, 172, 255, ${alpha})`;
+    } else {
+      ctx.fillStyle = `rgba(214, 232, 255, ${alpha})`;
+    }
     ctx.beginPath();
     ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
     ctx.fill();
   }
 
+  // Solar eclipse in the open upper-left sky beyond the balcony corner
+  ctx.save();
+  const coronaPulse = 1 + 0.04 * Math.sin(time * 2.1);
+
+  const outerGlow = ctx.createRadialGradient(
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    18,
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    125 * coronaPulse
+  );
+  outerGlow.addColorStop(0, 'rgba(255, 224, 130, 0.52)');
+  outerGlow.addColorStop(0.35, 'rgba(245, 166, 56, 0.26)');
+  outerGlow.addColorStop(0.7, 'rgba(132, 82, 214, 0.16)');
+  outerGlow.addColorStop(1, 'rgba(132, 82, 214, 0)');
+  ctx.fillStyle = outerGlow;
+  ctx.beginPath();
+  ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 125 * coronaPulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Golden corona ring
+  ctx.strokeStyle = 'rgba(255, 218, 118, 0.85)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 29 * coronaPulse, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Subtle violet-gold flare spikes
+  ctx.strokeStyle = 'rgba(255, 214, 112, 0.35)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i * Math.PI) / 4 + time * 0.06;
+    const len = i % 2 === 0 ? 52 : 41;
+    ctx.beginPath();
+    ctx.moveTo(ECLIPSE_POS.x + Math.cos(a) * 28, ECLIPSE_POS.y + Math.sin(a) * 28);
+    ctx.lineTo(ECLIPSE_POS.x + Math.cos(a) * len, ECLIPSE_POS.y + Math.sin(a) * len);
+    ctx.stroke();
+  }
+
+  // Dark lunar disc
+  ctx.fillStyle = '#050714';
+  ctx.beginPath();
+  ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp golden diamond-ring rim accent
+  ctx.strokeStyle = '#fff0b8';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 26.5, 0.15, 1.35);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Renders the stone balcony terrace, masonry tiles, central walkway, and parapet.
+ */
+function renderBalconyArchitecture(ctx) {
+  ctx.save();
+
+  // Drop shadow of balcony terrace into the surrounding night sky
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = '#0d1229';
+  traceBalconyPath(ctx, 0);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Clip interior stone floor details to the balcony terrace
+  ctx.save();
+  traceBalconyPath(ctx, 4);
+  ctx.clip();
+
+  // Base dark navy-violet stone floor gradient
+  const floorGrad = ctx.createRadialGradient(
+    DOME_CENTER_X - 90,
+    DOME_CENTER_Y - 60,
+    50,
+    DOME_CENTER_X,
+    DOME_CENTER_Y,
+    720
+  );
+  floorGrad.addColorStop(0, '#1e224b');
+  floorGrad.addColorStop(0.55, '#141938');
+  floorGrad.addColorStop(1, '#0c1026');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Staggered stone masonry tiles (deterministic shading, zero runtime randomness)
+  const tileW = 76;
+  const tileH = 44;
+  const stonePalette = ['#151b3a', '#181f43', '#1c214a', '#121733'];
+  for (let row = 1; row <= 16; row += 1) {
+    const y = row * tileH;
+    const offset = (row % 2) * (tileW * 0.5);
+    for (let col = -1; col <= 17; col += 1) {
+      const x = col * tileW + offset;
+      const hash = ((row * 37 + col * 19) & 3);
+      ctx.fillStyle = stonePalette[hash];
+      ctx.fillRect(x + 1, y + 1, tileW - 2, tileH - 2);
+
+      // Subtle top bevel on each stone slab
+      ctx.fillStyle = 'rgba(148, 136, 224, 0.05)';
+      ctx.fillRect(x + 2, y + 2, tileW - 4, 2);
+    }
+  }
+
+  // Stone mortar grid lines
+  ctx.strokeStyle = 'rgba(5, 8, 20, 0.58)';
+  ctx.lineWidth = 1.25;
+  for (let row = 1; row <= 16; row += 1) {
+    const y = row * tileH;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(LOGICAL_WIDTH, y);
+    ctx.stroke();
+
+    const offset = (row % 2) * (tileW * 0.5);
+    for (let col = -1; col <= 17; col += 1) {
+      const x = col * tileW + offset;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + tileH);
+      ctx.stroke();
+    }
+  }
+
+  // Central Walkway (grand north-south ceremonial aisle + subtle east-west cross-aisle)
+  renderCentralWalkway(ctx);
+
+  // Subtle inlaid astrolabe rings & degree ticks etched into the stone floor
   ctx.save();
   ctx.translate(DOME_CENTER_X, DOME_CENTER_Y);
 
-  // Outer dome aperture shadow ring
-  ctx.strokeStyle = 'rgba(92, 148, 230, 0.16)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(138, 114, 214, 0.18)';
+  ctx.lineWidth = 1.6;
   for (const r of [120, 215, DOME_RADIUS]) {
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Subtle degree tick marks around the observatory dome perimeter
-  ctx.strokeStyle = 'rgba(130, 178, 245, 0.22)';
+  ctx.strokeStyle = 'rgba(245, 198, 96, 0.22)';
   ctx.lineWidth = 1.25;
   for (let deg = 0; deg < 360; deg += 15) {
     const rad = (deg * Math.PI) / 180;
@@ -85,20 +282,8 @@ export function renderObservatoryBackdrop(ctx, stars, time) {
     ctx.stroke();
   }
 
-  // Architectural observatory dome ribs
-  ctx.strokeStyle = 'rgba(72, 114, 180, 0.14)';
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (i * Math.PI) / 3 + 0.12;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle) * 60, Math.sin(angle) * 60);
-    ctx.lineTo(Math.cos(angle) * 580, Math.sin(angle) * 580);
-    ctx.stroke();
-  }
-
-  // Equatorial crosshair axes
   ctx.setLineDash([5, 8]);
-  ctx.strokeStyle = 'rgba(120, 170, 240, 0.14)';
+  ctx.strokeStyle = 'rgba(164, 138, 232, 0.14)';
   ctx.beginPath();
   ctx.moveTo(-DOME_RADIUS - 40, 0);
   ctx.lineTo(DOME_RADIUS + 40, 0);
@@ -106,8 +291,384 @@ export function renderObservatoryBackdrop(ctx, stars, time) {
   ctx.lineTo(0, DOME_RADIUS + 25);
   ctx.stroke();
   ctx.setLineDash([]);
+  ctx.restore();
+
+  ctx.restore(); // End interior balcony clip
+
+  // Stone balustrade border & golden brass inner trim
+  ctx.strokeStyle = '#252a54';
+  ctx.lineWidth = 13;
+  traceBalconyPath(ctx, 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#393f74';
+  ctx.lineWidth = 3;
+  traceBalconyPath(ctx, -2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(245, 196, 92, 0.34)';
+  ctx.lineWidth = 1.5;
+  traceBalconyPath(ctx, 8);
+  ctx.stroke();
+
+  // Carved stone parapet pillars along balcony corners and edges
+  const pillars = [
+    [176, 64],
+    [400, 64],
+    [880, 64],
+    [1104, 64],
+    [1252, 185],
+    [1252, 380],
+    [1252, 575],
+    [1104, 696],
+    [880, 696],
+    [400, 696],
+    [176, 696],
+    [28, 575],
+    [28, 380],
+    [28, 185],
+  ];
+  for (const [px, py] of pillars) {
+    ctx.fillStyle = '#272c58';
+    ctx.strokeStyle = '#4c518b';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(px - 8, py - 8, 16, 16);
+    ctx.strokeRect(px - 8, py - 8, 16, 16);
+
+    ctx.fillStyle = 'rgba(255, 212, 112, 0.45)';
+    ctx.fillRect(px - 3, py - 3, 6, 6);
+  }
 
   ctx.restore();
+}
+
+/**
+ * Renders the central stone walkway and dais leading across the balcony floor.
+ */
+function renderCentralWalkway(ctx) {
+  const walkX = DOME_CENTER_X - 48;
+  const walkW = 96;
+  const crossY = DOME_CENTER_Y - 34;
+  const crossH = 68;
+
+  // Subtle horizontal cross-walkway
+  ctx.fillStyle = '#1e234d';
+  ctx.fillRect(BALCONY_BOUNDS.left, crossY, BALCONY_BOUNDS.right - BALCONY_BOUNDS.left, crossH);
+  ctx.strokeStyle = 'rgba(245, 196, 92, 0.24)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(BALCONY_BOUNDS.left, crossY);
+  ctx.lineTo(BALCONY_BOUNDS.right, crossY);
+  ctx.moveTo(BALCONY_BOUNDS.left, crossY + crossH);
+  ctx.lineTo(BALCONY_BOUNDS.right, crossY + crossH);
+  ctx.stroke();
+
+  // Primary vertical central walkway
+  const walkGrad = ctx.createLinearGradient(walkX, 0, walkX + walkW, 0);
+  walkGrad.addColorStop(0, '#1e224b');
+  walkGrad.addColorStop(0.5, '#2b2d61');
+  walkGrad.addColorStop(1, '#1e224b');
+  ctx.fillStyle = walkGrad;
+  ctx.fillRect(walkX, BALCONY_BOUNDS.top, walkW, BALCONY_BOUNDS.bottom - BALCONY_BOUNDS.top);
+
+  // Carved walkway flagstones
+  ctx.strokeStyle = 'rgba(10, 12, 30, 0.65)';
+  ctx.lineWidth = 1.5;
+  for (let y = 84; y < BALCONY_BOUNDS.bottom; y += 36) {
+    ctx.beginPath();
+    ctx.moveTo(walkX + 4, y);
+    ctx.lineTo(walkX + walkW - 4, y);
+    ctx.stroke();
+
+    // Alternating gold-violet center inlay dot
+    ctx.fillStyle = 'rgba(255, 212, 112, 0.25)';
+    ctx.beginPath();
+    ctx.arc(DOME_CENTER_X, y - 18, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Golden brass walkway curb rails
+  ctx.strokeStyle = 'rgba(245, 198, 96, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(walkX, BALCONY_BOUNDS.top);
+  ctx.lineTo(walkX, BALCONY_BOUNDS.bottom);
+  ctx.moveTo(walkX + walkW, BALCONY_BOUNDS.top);
+  ctx.lineTo(walkX + walkW, BALCONY_BOUNDS.bottom);
+  ctx.stroke();
+
+  // Central raised stone dais around the scanner mount
+  ctx.fillStyle = '#262958';
+  ctx.strokeStyle = 'rgba(255, 212, 112, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(DOME_CENTER_X, DOME_CENTER_Y, 52, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(164, 138, 232, 0.32)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.arc(DOME_CENTER_X, DOME_CENTER_Y, 38, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/**
+ * Renders visually distinct lighter penumbra and dark umbra eclipse shadow zones on the balcony.
+ */
+function renderEclipseShadowZones(ctx) {
+  ctx.save();
+  traceBalconyPath(ctx, 4);
+  ctx.clip();
+
+  // 1. Lighter Penumbra Zone (broad twilight-violet outer eclipse shadow)
+  ctx.save();
+  ctx.translate(SHADOW_CENTER.x, SHADOW_CENTER.y);
+  ctx.scale(1, PENUMBRA_RADII.ry / PENUMBRA_RADII.rx);
+
+  const penumbraGrad = ctx.createRadialGradient(
+    0,
+    0,
+    UMBRA_RADII.rx * 0.85,
+    0,
+    0,
+    PENUMBRA_RADII.rx
+  );
+  penumbraGrad.addColorStop(0, 'rgba(98, 66, 186, 0.36)');
+  penumbraGrad.addColorStop(0.65, 'rgba(84, 56, 162, 0.28)');
+  penumbraGrad.addColorStop(1, 'rgba(56, 38, 118, 0.08)');
+  ctx.fillStyle = penumbraGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, PENUMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp penumbra boundary ring so the lighter violet zone reads clearly
+  ctx.strokeStyle = 'rgba(176, 140, 248, 0.38)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.arc(0, 0, PENUMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // 2. Dark Umbra Zone (deep dark-navy/black total-eclipse shadow core)
+  ctx.save();
+  ctx.translate(SHADOW_CENTER.x, SHADOW_CENTER.y);
+  ctx.scale(1, UMBRA_RADII.ry / UMBRA_RADII.rx);
+
+  const umbraGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, UMBRA_RADII.rx);
+  umbraGrad.addColorStop(0, 'rgba(3, 4, 14, 0.86)');
+  umbraGrad.addColorStop(0.76, 'rgba(5, 7, 20, 0.78)');
+  umbraGrad.addColorStop(1, 'rgba(14, 12, 36, 0.52)');
+  ctx.fillStyle = umbraGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, UMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle violet-navy umbra rim separating dark umbra from lighter penumbra
+  ctx.strokeStyle = 'rgba(132, 96, 224, 0.52)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, UMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Renders the golden sunlight beam streaming from the eclipse across the balcony floor.
+ */
+function renderSunlightBeam(ctx, time) {
+  ctx.save();
+  traceBalconyPath(ctx, 4);
+  ctx.clip();
+
+  const beamAngle = 0.67;
+  const beamLength = 940;
+  const halfSpread = 0.23;
+
+  // Outer warm golden atmospheric beam
+  const outerGrad = ctx.createRadialGradient(
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    30,
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    beamLength
+  );
+  outerGrad.addColorStop(0, 'rgba(255, 220, 118, 0.30)');
+  outerGrad.addColorStop(0.45, 'rgba(255, 198, 76, 0.16)');
+  outerGrad.addColorStop(0.85, 'rgba(245, 166, 56, 0.05)');
+  outerGrad.addColorStop(1, 'rgba(245, 166, 56, 0)');
+
+  ctx.fillStyle = outerGrad;
+  ctx.beginPath();
+  ctx.moveTo(ECLIPSE_POS.x, ECLIPSE_POS.y);
+  ctx.arc(
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    beamLength,
+    beamAngle - halfSpread,
+    beamAngle + halfSpread
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner concentrated golden shaft
+  const innerGrad = ctx.createRadialGradient(
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    30,
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    beamLength * 0.86
+  );
+  innerGrad.addColorStop(0, 'rgba(255, 238, 168, 0.32)');
+  innerGrad.addColorStop(0.5, 'rgba(255, 212, 102, 0.15)');
+  innerGrad.addColorStop(1, 'rgba(255, 200, 82, 0)');
+
+  ctx.fillStyle = innerGrad;
+  ctx.beginPath();
+  ctx.moveTo(ECLIPSE_POS.x, ECLIPSE_POS.y);
+  ctx.arc(
+    ECLIPSE_POS.x,
+    ECLIPSE_POS.y,
+    beamLength * 0.86,
+    beamAngle - halfSpread * 0.5,
+    beamAngle + halfSpread * 0.5
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Soft golden edge highlights
+  ctx.strokeStyle = 'rgba(255, 224, 130, 0.22)';
+  ctx.lineWidth = 1.5;
+  for (const edgeAngle of [beamAngle - halfSpread, beamAngle + halfSpread]) {
+    ctx.beginPath();
+    ctx.moveTo(
+      ECLIPSE_POS.x + Math.cos(edgeAngle) * 40,
+      ECLIPSE_POS.y + Math.sin(edgeAngle) * 40
+    );
+    ctx.lineTo(
+      ECLIPSE_POS.x + Math.cos(edgeAngle) * (beamLength * 0.82),
+      ECLIPSE_POS.y + Math.sin(edgeAngle) * (beamLength * 0.82)
+    );
+    ctx.stroke();
+  }
+
+  // Animated golden dust motes drifting inside the sunlight beam
+  for (const mote of SUNLIGHT_MOTES) {
+    const drift = Math.sin(time * mote.speed + mote.phase) * 10;
+    const angle = beamAngle + mote.offsetNorm * (halfSpread * 0.72);
+    const mx = ECLIPSE_POS.x + Math.cos(angle) * mote.dist + drift;
+    const my = ECLIPSE_POS.y + Math.sin(angle) * mote.dist - drift * 0.5;
+    const fade = 0.65 + 0.35 * Math.sin(time * (mote.speed * 1.4) + mote.phase);
+    ctx.fillStyle = `rgba(255, 232, 150, ${(mote.alpha * fade).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(mx, my, mote.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a decorative brass-and-navy refractor telescope on the north balcony overlook.
+ */
+function renderDecorativeTelescope(ctx) {
+  const tx = DOME_CENTER_X;
+  const ty = 64;
+  const aimAngle = Math.atan2(ECLIPSE_POS.y - ty, ECLIPSE_POS.x - tx);
+
+  ctx.save();
+  ctx.translate(tx, ty);
+
+  // Stone overlook platform under the telescope
+  ctx.fillStyle = '#242854';
+  ctx.strokeStyle = 'rgba(255, 212, 112, 0.45)';
+  ctx.lineWidth = 1.75;
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cast shadow on pedestal
+  ctx.fillStyle = 'rgba(4, 6, 18, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(6, 7, 17, 10, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tripod / brass azimuth base legs
+  ctx.strokeStyle = '#c89638';
+  ctx.lineWidth = 3;
+  for (const legAngle of [-2.35, -0.78, Math.PI * 0.5]) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(legAngle) * 16, Math.sin(legAngle) * 16);
+    ctx.stroke();
+  }
+
+  // Rotated optical tube aimed toward the eclipse
+  ctx.save();
+  ctx.rotate(aimAngle);
+
+  // Main navy-violet enamel telescope barrel
+  ctx.fillStyle = '#1b224b';
+  ctx.strokeStyle = '#f0c05a';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(-14, -6, 38, 12);
+  ctx.strokeRect(-14, -6, 38, 12);
+
+  // Brass flared objective dew shield
+  ctx.fillStyle = '#d9a441';
+  ctx.fillRect(22, -7.5, 11, 15);
+  ctx.strokeStyle = '#ffe59c';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(22, -7.5, 11, 15);
+
+  // Golden glass lens glint
+  ctx.fillStyle = 'rgba(255, 232, 148, 0.78)';
+  ctx.fillRect(32, -5.5, 2.5, 11);
+
+  // Brass mid-mount collar & rear eyepiece
+  ctx.fillStyle = '#e8b954';
+  ctx.fillRect(-2, -7, 6, 14);
+  ctx.fillStyle = '#c49134';
+  ctx.fillRect(-22, -3, 8, 6);
+
+  // Small parallel finder scope
+  ctx.fillStyle = '#2d356b';
+  ctx.strokeStyle = '#e8b954';
+  ctx.lineWidth = 1;
+  ctx.fillRect(-4, -10.5, 18, 3.5);
+  ctx.strokeRect(-4, -10.5, 18, 3.5);
+
+  ctx.restore();
+
+  // Center brass pivot cap
+  ctx.fillStyle = '#f4c762';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Draws the dark observatory-dome backdrop, eclipse sky, stone balcony,
+ * central walkway, decorative telescope, golden sunlight beam, and umbra/penumbra zones.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Array} stars
+ * @param {number} time
+ */
+export function renderObservatoryBackdrop(ctx, stars, time) {
+  renderEclipseSky(ctx, stars, time);
+  renderBalconyArchitecture(ctx);
+  renderEclipseShadowZones(ctx);
+  renderSunlightBeam(ctx, time);
+  renderDecorativeTelescope(ctx);
 }
 
 /**
@@ -147,6 +708,17 @@ export function renderScannerBeam(ctx, beam) {
   ctx.closePath();
   ctx.fill();
 
+  // Rotating observatory scanner turret aligned with beam.angle
+  ctx.save();
+  ctx.translate(beam.x, beam.y);
+  ctx.rotate(beam.angle);
+  ctx.fillStyle = '#1b264d';
+  ctx.strokeStyle = beam.alert ? '#ff7084' : '#e8b954';
+  ctx.lineWidth = 1.6;
+  ctx.fillRect(-4, -5.5, 22, 11);
+  ctx.strokeRect(-4, -5.5, 22, 11);
+  ctx.restore();
+
   // Telescope mount hub
   ctx.fillStyle = '#1b2c4c';
   ctx.strokeStyle = beam.alert ? '#ff7084' : '#73c7ff';
@@ -167,7 +739,12 @@ export function renderScannerBeam(ctx, beam) {
 export function renderBeacon(ctx, beacon, time) {
   const pulse = 1 + 0.14 * Math.sin(time * 4);
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 214, 102, 0.45)';
+  ctx.fillStyle = 'rgba(255, 214, 102, 0.14)';
+  ctx.beginPath();
+  ctx.arc(beacon.x, beacon.y, beacon.radius * 1.9 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255, 214, 102, 0.5)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(beacon.x, beacon.y, beacon.radius * 1.45 * pulse, 0, Math.PI * 2);
@@ -210,7 +787,7 @@ export function renderOverlayCard(
   { eyebrow, title, subtitle, prompt, accent = '#73c7ff' }
 ) {
   ctx.save();
-  ctx.fillStyle = 'rgba(4, 8, 18, 0.72)';
+  ctx.fillStyle = 'rgba(4, 6, 18, 0.72)';
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
   const cardW = 580;
@@ -218,7 +795,7 @@ export function renderOverlayCard(
   const cardX = (LOGICAL_WIDTH - cardW) * 0.5;
   const cardY = (LOGICAL_HEIGHT - cardH) * 0.5;
 
-  ctx.fillStyle = 'rgba(12, 21, 42, 0.94)';
+  ctx.fillStyle = 'rgba(12, 16, 40, 0.94)';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1.75;
   roundRect(ctx, cardX, cardY, cardW, cardH, 14);
