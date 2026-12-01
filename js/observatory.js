@@ -150,12 +150,28 @@ function renderEclipseSky(ctx, stars, time) {
     DOME_CENTER_Y,
     920
   );
-  skyGrad.addColorStop(0, '#2a1c4d');
-  skyGrad.addColorStop(0.32, '#131638');
+  skyGrad.addColorStop(0, '#2e1d54');
+  skyGrad.addColorStop(0.32, '#14173c');
   skyGrad.addColorStop(0.68, '#090e24');
   skyGrad.addColorStop(1, '#040611');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Atmospheric violet & golden nebula wisps in distant sky corners
+  const nebulaBands = [
+    { x: 1120, y: 120, r: 290, inner: 'rgba(116, 74, 210, 0.14)', outer: 'rgba(116, 74, 210, 0)' },
+    { x: 140, y: 630, r: 260, inner: 'rgba(84, 108, 212, 0.12)', outer: 'rgba(84, 108, 212, 0)' },
+    { x: 640, y: 55, r: 240, inner: 'rgba(255, 204, 102, 0.08)', outer: 'rgba(255, 204, 102, 0)' },
+  ];
+  for (const neb of nebulaBands) {
+    const nebGrad = ctx.createRadialGradient(neb.x, neb.y, 10, neb.x, neb.y, neb.r);
+    nebGrad.addColorStop(0, neb.inner);
+    nebGrad.addColorStop(1, neb.outer);
+    ctx.fillStyle = nebGrad;
+    ctx.beginPath();
+    ctx.arc(neb.x, neb.y, neb.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   for (const star of stars) {
     const twinkle = 0.55 + 0.45 * Math.sin(time * star.speed + star.phase);
@@ -182,30 +198,33 @@ function renderEclipseSky(ctx, stars, time) {
     18,
     ECLIPSE_POS.x,
     ECLIPSE_POS.y,
-    125 * coronaPulse
+    145 * coronaPulse
   );
-  outerGlow.addColorStop(0, 'rgba(255, 224, 130, 0.52)');
-  outerGlow.addColorStop(0.35, 'rgba(245, 166, 56, 0.26)');
-  outerGlow.addColorStop(0.7, 'rgba(132, 82, 214, 0.16)');
+  outerGlow.addColorStop(0, 'rgba(255, 230, 145, 0.58)');
+  outerGlow.addColorStop(0.32, 'rgba(245, 166, 56, 0.30)');
+  outerGlow.addColorStop(0.68, 'rgba(138, 86, 224, 0.18)');
   outerGlow.addColorStop(1, 'rgba(132, 82, 214, 0)');
   ctx.fillStyle = outerGlow;
   ctx.beginPath();
-  ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 125 * coronaPulse, 0, Math.PI * 2);
+  ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 145 * coronaPulse, 0, Math.PI * 2);
   ctx.fill();
 
   // Golden corona ring
-  ctx.strokeStyle = 'rgba(255, 218, 118, 0.85)';
-  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(255, 222, 128, 0.90)';
+  ctx.lineWidth = 3.4;
   ctx.beginPath();
   ctx.arc(ECLIPSE_POS.x, ECLIPSE_POS.y, 29 * coronaPulse, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Subtle violet-gold flare spikes
-  ctx.strokeStyle = 'rgba(255, 214, 112, 0.35)';
-  ctx.lineWidth = 1.4;
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i * Math.PI) / 4 + time * 0.06;
-    const len = i % 2 === 0 ? 52 : 41;
+  // Rotating golden-violet solar flare spikes
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i * Math.PI) / 6 + time * 0.05;
+    const isMajor = i % 2 === 0;
+    const len = isMajor ? 58 + 5 * Math.sin(time * 2 + i) : 42;
+    ctx.strokeStyle = isMajor
+      ? 'rgba(255, 222, 132, 0.44)'
+      : 'rgba(186, 148, 255, 0.30)';
+    ctx.lineWidth = isMajor ? 1.6 : 1.1;
     ctx.beginPath();
     ctx.moveTo(ECLIPSE_POS.x + Math.cos(a) * 28, ECLIPSE_POS.y + Math.sin(a) * 28);
     ctx.lineTo(ECLIPSE_POS.x + Math.cos(a) * len, ECLIPSE_POS.y + Math.sin(a) * len);
