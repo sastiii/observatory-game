@@ -520,11 +520,30 @@ function renderEclipseShadowZones(ctx, shadow, isShadowMode) {
     ctx.setLineDash([]);
   }
 
-  // 1. Lighter Penumbra Zone (broad twilight-violet partial shadow)
+  // 1. Soft Outer Atmospheric Feather (smooth transition from Sunlight into Penumbra)
   ctx.save();
   ctx.translate(shadow.x, shadow.y);
   ctx.scale(1, shadow.penumbraRy / shadow.penumbraRx);
 
+  const outerFeatherR = shadow.penumbraRx * 1.16;
+  const featherGrad = ctx.createRadialGradient(
+    0,
+    0,
+    shadow.penumbraRx * 0.72,
+    0,
+    0,
+    outerFeatherR
+  );
+  featherGrad.addColorStop(0, 'rgba(90, 58, 178, 0.42)');
+  featherGrad.addColorStop(0.55, 'rgba(72, 46, 148, 0.24)');
+  featherGrad.addColorStop(0.82, 'rgba(48, 34, 108, 0.10)');
+  featherGrad.addColorStop(1, 'rgba(28, 22, 72, 0)');
+  ctx.fillStyle = featherGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, outerFeatherR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lighter Penumbra Zone (broad twilight-violet partial shadow)
   const penumbraGrad = ctx.createRadialGradient(
     0,
     0,
@@ -533,9 +552,10 @@ function renderEclipseShadowZones(ctx, shadow, isShadowMode) {
     0,
     shadow.penumbraRx
   );
-  penumbraGrad.addColorStop(0, 'rgba(72, 46, 148, 0.60)');
-  penumbraGrad.addColorStop(0.65, 'rgba(94, 62, 184, 0.44)');
-  penumbraGrad.addColorStop(1, 'rgba(66, 44, 142, 0.24)');
+  penumbraGrad.addColorStop(0, 'rgba(54, 34, 118, 0.62)');
+  penumbraGrad.addColorStop(0.55, 'rgba(94, 62, 184, 0.42)');
+  penumbraGrad.addColorStop(0.88, 'rgba(74, 48, 152, 0.26)');
+  penumbraGrad.addColorStop(1, 'rgba(66, 44, 142, 0.06)');
   ctx.fillStyle = penumbraGrad;
   ctx.beginPath();
   ctx.arc(0, 0, shadow.penumbraRx, 0, Math.PI * 2);
@@ -544,8 +564,8 @@ function renderEclipseShadowZones(ctx, shadow, isShadowMode) {
   // Crisp penumbra boundary ring so the lighter violet zone reads clearly
   ctx.strokeStyle = isShadowMode
     ? 'rgba(255, 214, 102, 0.72)'
-    : 'rgba(196, 162, 255, 0.56)';
-  ctx.lineWidth = isShadowMode ? 2.4 : 2;
+    : 'rgba(196, 162, 255, 0.50)';
+  ctx.lineWidth = isShadowMode ? 2.4 : 1.8;
   ctx.setLineDash([8, 6]);
   ctx.beginPath();
   ctx.arc(0, 0, shadow.penumbraRx, 0, Math.PI * 2);
@@ -553,15 +573,33 @@ function renderEclipseShadowZones(ctx, shadow, isShadowMode) {
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 2. Dark Umbra Zone (deep dark-navy/black full-eclipse shadow core)
+  // 2. Smooth Penumbra-to-Umbra Feather + Dark Umbra Core
   ctx.save();
   ctx.translate(shadow.x, shadow.y);
   ctx.scale(1, shadow.umbraRy / shadow.umbraRx);
 
+  const umbraFeatherR = shadow.umbraRx * 1.24;
+  const umbraFeather = ctx.createRadialGradient(
+    0,
+    0,
+    shadow.umbraRx * 0.72,
+    0,
+    0,
+    umbraFeatherR
+  );
+  umbraFeather.addColorStop(0, 'rgba(6, 7, 22, 0.64)');
+  umbraFeather.addColorStop(0.55, 'rgba(16, 12, 42, 0.36)');
+  umbraFeather.addColorStop(1, 'rgba(32, 22, 74, 0)');
+  ctx.fillStyle = umbraFeather;
+  ctx.beginPath();
+  ctx.arc(0, 0, umbraFeatherR, 0, Math.PI * 2);
+  ctx.fill();
+
   const umbraGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, shadow.umbraRx);
   umbraGrad.addColorStop(0, 'rgba(2, 3, 12, 0.92)');
-  umbraGrad.addColorStop(0.76, 'rgba(4, 6, 18, 0.86)');
-  umbraGrad.addColorStop(1, 'rgba(12, 10, 34, 0.68)');
+  umbraGrad.addColorStop(0.72, 'rgba(4, 6, 18, 0.86)');
+  umbraGrad.addColorStop(0.92, 'rgba(10, 9, 30, 0.70)');
+  umbraGrad.addColorStop(1, 'rgba(18, 14, 46, 0.35)');
   ctx.fillStyle = umbraGrad;
   ctx.beginPath();
   ctx.arc(0, 0, shadow.umbraRx, 0, Math.PI * 2);
@@ -570,8 +608,8 @@ function renderEclipseShadowZones(ctx, shadow, isShadowMode) {
   // Crisp violet-gold umbra rim separating dark umbra from lighter penumbra
   ctx.strokeStyle = isShadowMode
     ? 'rgba(255, 214, 102, 0.85)'
-    : 'rgba(148, 110, 238, 0.68)';
-  ctx.lineWidth = isShadowMode ? 2.5 : 2;
+    : 'rgba(148, 110, 238, 0.62)';
+  ctx.lineWidth = isShadowMode ? 2.5 : 1.9;
   ctx.beginPath();
   ctx.arc(0, 0, shadow.umbraRx, 0, Math.PI * 2);
   ctx.stroke();
