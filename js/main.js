@@ -2,16 +2,26 @@ import { GameState, StateMachine } from './state.js';
 import {
   LOGICAL_WIDTH,
   LOGICAL_HEIGHT,
+  LightingZone,
   createStarfield,
   createShadowState,
+  createBimetallicStrip,
   getLightingZoneAt,
   renderObservatoryBackdrop,
+  renderBimetallicStrip,
   renderControlModeIndicator,
+  renderTemperatureMeter,
   renderScannerBeam,
   renderBeacon,
   renderPlayer,
   renderOverlayCard,
 } from './observatory.js';
+
+const STRIP_TEMP_RATES = Object.freeze({
+  [LightingZone.SUNLIGHT]: 12,
+  [LightingZone.PENUMBRA]: 4.5,
+  [LightingZone.UMBRA]: -10,
+});
 
 const LEVELS = [
   {
@@ -59,6 +69,7 @@ const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
   beacon: { x: 1050, y: 195, radius: 18 },
   shadow: createShadowState(870),
+  strip: createBimetallicStrip(450, 385, 35),
   beam: {
     x: 640,
     y: 375,
@@ -77,6 +88,17 @@ function isShadowControlActive() {
   return controlMode === 'SHADOW' || isShiftHeld();
 }
 
+function updateStripTemperature(dt) {
+  const zone = getLightingZoneAt(world.strip.x, world.strip.y, world.shadow);
+  const rate = STRIP_TEMP_RATES[zone] ?? 0;
+  world.strip.zone = zone;
+  world.strip.rate = rate;
+  world.strip.temp = Math.max(
+    world.strip.minTemp,
+    Math.min(world.strip.maxTemp, world.strip.temp + rate * dt)
+  );
+}
+
 function loadLevel(index) {
   const cfg = LEVELS[index];
   world.player.x = cfg.playerStart.x;
@@ -88,6 +110,9 @@ function loadLevel(index) {
   world.shadow.x = startShadowX;
   world.shadow.targetX = startShadowX;
   world.shadow.isAdjusting = false;
+  world.strip.temp = 35;
+  world.strip.zone = getLightingZoneAt(world.strip.x, world.strip.y, world.shadow);
+  world.strip.rate = STRIP_TEMP_RATES[world.strip.zone] ?? 0;
   controlMode = 'MOVE';
   world.beam.x = cfg.beam.x;
   world.beam.y = cfg.beam.y;
@@ -216,6 +241,8 @@ const fsm = new StateMachine(GameState.MENU, {
       const shadowEase = 1 - Math.exp(-12 * dt);
       world.shadow.x += (world.shadow.targetX - world.shadow.x) * shadowEase;
 
+      updateStripTemperature(dt);
+
       const cfg = LEVELS[levelIndex].beam;
       world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
 
@@ -247,6 +274,7 @@ const fsm = new StateMachine(GameState.MENU, {
         world.shadow,
         shadowMode
       );
+      renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);
@@ -256,12 +284,14 @@ const fsm = new StateMachine(GameState.MENU, {
         shiftHeld: isShiftHeld(),
         playerZone,
       });
+      renderTemperatureMeter(context, world.strip);
     },
   },
 
   [GameState.LEVEL_COMPLETE]: {
     render(context) {
       renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
+      renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);
@@ -278,6 +308,7 @@ const fsm = new StateMachine(GameState.MENU, {
   [GameState.CAUGHT]: {
     render(context) {
       renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
+      renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);

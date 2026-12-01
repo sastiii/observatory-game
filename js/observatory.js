@@ -771,6 +771,24 @@ export function renderObservatoryBackdrop(
 }
 
 /**
+ * Creates the bimetallic strip temperature state on the observatory balcony.
+ * @param {number} [x]
+ * @param {number} [y]
+ * @param {number} [initialTemp]
+ */
+export function createBimetallicStrip(x = 450, y = 385, initialTemp = 35) {
+  return {
+    x,
+    y,
+    temp: initialTemp,
+    minTemp: 0,
+    maxTemp: 100,
+    zone: LightingZone.SUNLIGHT,
+    rate: 0,
+  };
+}
+
+/**
  * Renders an unobtrusive on-screen indicator showing whether the player is
  * moving their probe or adjusting the eclipse shadow, plus the current lighting zone.
  */
@@ -781,7 +799,7 @@ export function renderControlModeIndicator(
   ctx.save();
 
   // Center bottom pill: Control Mode Indicator
-  const pillW = 540;
+  const pillW = 510;
   const pillH = 26;
   const pillX = (LOGICAL_WIDTH - pillW) * 0.5;
   const pillY = LOGICAL_HEIGHT - 30;
@@ -796,18 +814,18 @@ export function renderControlModeIndicator(
   // Status dot
   ctx.fillStyle = isShadowMode ? '#ffd666' : '#8ef0ff';
   ctx.beginPath();
-  ctx.arc(pillX + 18, pillY + pillH * 0.5, 4.5, 0, Math.PI * 2);
+  ctx.arc(pillX + 16, pillY + pillH * 0.5, 4.5, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '600 12px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = isShadowMode ? '#ffe79c' : '#d8f4ff';
 
   const modeLabel = isShadowMode
     ? shiftHeld
       ? 'ADJUSTING SHADOW (Shift Held: A/D or ←/→ to Shift)'
-      : 'ADJUSTING SHADOW (A/D or ←/→ to Shift)  •  Tab / E: Move Player'
+      : 'ADJUSTING SHADOW (A/D or ←/→ to Shift)  •  Tab / E: Move'
     : 'MOVING PLAYER (WASD / Arrows)  •  Tab / E: Adjust Shadow';
   ctx.fillText(modeLabel, LOGICAL_WIDTH * 0.5 + 8, pillY + pillH * 0.5 + 0.5);
 
@@ -842,6 +860,184 @@ export function renderControlModeIndicator(
     ctx.fillStyle = palette.text;
     ctx.fillText(`ZONE: ${playerZone}`, zX + 26, zY + zH * 0.5 + 0.5);
   }
+
+  ctx.restore();
+}
+
+/**
+ * Draws the bimetallic strip apparatus on the observatory balcony.
+ * The strip bends smoothly according to temperature (0..100).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {ReturnType<typeof createBimetallicStrip>} strip
+ * @param {number} time
+ */
+export function renderBimetallicStrip(ctx, strip, time) {
+  const ratio = Math.max(0, Math.min(1, strip.temp / strip.maxTemp));
+  const bend = (ratio - 0.3) * 18; // Curves down slightly when cold, bends strongly up when hot
+
+  ctx.save();
+  ctx.translate(strip.x, strip.y);
+
+  // Subtle thermal halo around the sensor based on temperature
+  const glowRadius = 30 + 6 * Math.sin(time * 3);
+  const glowGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, glowRadius);
+  if (ratio > 0.65) {
+    glowGrad.addColorStop(0, 'rgba(255, 168, 64, 0.34)');
+    glowGrad.addColorStop(1, 'rgba(255, 130, 48, 0)');
+  } else if (ratio < 0.3) {
+    glowGrad.addColorStop(0, 'rgba(115, 198, 255, 0.28)');
+    glowGrad.addColorStop(1, 'rgba(115, 198, 255, 0)');
+  } else {
+    glowGrad.addColorStop(0, 'rgba(184, 148, 255, 0.24)');
+    glowGrad.addColorStop(1, 'rgba(184, 148, 255, 0)');
+  }
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Brass & dark-navy instrument base pad
+  ctx.fillStyle = '#192044';
+  ctx.strokeStyle = '#d9a441';
+  ctx.lineWidth = 1.75;
+  ctx.beginPath();
+  ctx.arc(0, 0, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Anchor clamp on the left side of the base
+  ctx.fillStyle = '#e8b954';
+  ctx.fillRect(-15, -5, 6, 10);
+
+  // Two bonded metal ribbons forming the bimetallic strip (gold/copper + steel-violet)
+  const tipX = 15;
+  const tipY = -bend;
+  const ctrlX = 2;
+  const ctrlY = -bend * 0.38;
+
+  // Lower brass/copper layer (expands more when heated)
+  ctx.strokeStyle = ratio > 0.7 ? '#ff8e53' : '#f0be59';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-10, 1.8);
+  ctx.quadraticCurveTo(ctrlX, ctrlY + 1.8, tipX, tipY + 1.8);
+  ctx.stroke();
+
+  // Upper cool steel/violet layer
+  ctx.strokeStyle = '#9ec8ff';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-10, -1.2);
+  ctx.quadraticCurveTo(ctrlX, ctrlY - 1.2, tipX, tipY - 1.2);
+  ctx.stroke();
+
+  // Tip indicator dot
+  ctx.fillStyle = ratio > 0.65 ? '#ffd666' : '#cfe6ff';
+  ctx.beginPath();
+  ctx.arc(tipX, tipY, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Compact status label beneath the strip pedestal
+  const rateHint =
+    strip.zone === LightingZone.SUNLIGHT
+      ? '▲▲'
+      : strip.zone === LightingZone.PENUMBRA
+        ? '▲'
+        : '▼';
+  ctx.textAlign = 'center';
+  ctx.font = '600 10px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle =
+    strip.zone === LightingZone.SUNLIGHT
+      ? 'rgba(255, 224, 130, 0.90)'
+      : strip.zone === LightingZone.PENUMBRA
+        ? 'rgba(214, 190, 255, 0.90)'
+        : 'rgba(148, 196, 255, 0.90)';
+  ctx.fillText(`STRIP • ${strip.zone} ${rateHint}`, 0, 33);
+
+  ctx.restore();
+}
+
+/**
+ * Displays the bimetallic strip temperature numerically and with a visual meter bar.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {ReturnType<typeof createBimetallicStrip>} strip
+ */
+export function renderTemperatureMeter(ctx, strip) {
+  const ratio = Math.max(0, Math.min(1, strip.temp / strip.maxTemp));
+  const displayTemp = Math.round(strip.temp);
+
+  const panelW = 326;
+  const panelH = 26;
+  const panelX = LOGICAL_WIDTH - 24 - panelW;
+  const panelY = LOGICAL_HEIGHT - 30;
+
+  ctx.save();
+
+  // Outer panel pill
+  ctx.fillStyle = 'rgba(8, 12, 30, 0.90)';
+  ctx.strokeStyle =
+    strip.zone === LightingZone.SUNLIGHT
+      ? '#ffd666'
+      : strip.zone === LightingZone.PENUMBRA
+        ? '#b894ff'
+        : '#73c7ff';
+  ctx.lineWidth = 1.4;
+  roundRect(ctx, panelX, panelY, panelW, panelH, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  // Label on left
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#d4e2ff';
+  ctx.fillText('STRIP', panelX + 14, panelY + panelH * 0.5 + 0.5);
+
+  // Visual meter track
+  const barX = panelX + 58;
+  const barY = panelY + 8;
+  const barW = 152;
+  const barH = 10;
+
+  ctx.fillStyle = 'rgba(22, 28, 58, 0.95)';
+  ctx.strokeStyle = 'rgba(130, 152, 214, 0.35)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, barX, barY, barW, barH, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Filled thermal gradient bar
+  const fillW = Math.max(0, barW * ratio);
+  if (fillW > 1) {
+    const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    barGrad.addColorStop(0, '#6ec6ff');
+    barGrad.addColorStop(0.5, '#b68cff');
+    barGrad.addColorStop(0.78, '#ffd166');
+    barGrad.addColorStop(1, '#ff7854');
+
+    ctx.fillStyle = barGrad;
+    roundRect(ctx, barX, barY, fillW, barH, 5);
+    ctx.fill();
+  }
+
+  // Numeric readout + rate arrow on right
+  const rateSymbol =
+    strip.zone === LightingZone.SUNLIGHT
+      ? '▲▲'
+      : strip.zone === LightingZone.PENUMBRA
+        ? '▲'
+        : '▼';
+
+  ctx.textAlign = 'right';
+  ctx.font = '700 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle =
+    ratio > 0.7 ? '#ffd666' : ratio < 0.3 ? '#98d8ff' : '#e6dcff';
+  ctx.fillText(
+    `${displayTemp} / 100 ${rateSymbol}`,
+    panelX + panelW - 12,
+    panelY + panelH * 0.5 + 0.5
+  );
 
   ctx.restore();
 }
