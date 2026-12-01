@@ -809,6 +809,23 @@ export function createBimetallicStrip(x = 450, y = 385, initialTemp = 35) {
 export const TARGET_TEMP_MIN = 65;
 export const TARGET_TEMP_MAX = 75;
 
+export const LATCH_POS = Object.freeze({ x: 535, y: 345, radius: 22 });
+
+/**
+ * Creates the circuit latch puzzle state connected to the bimetallic strip.
+ */
+export function createCircuitState() {
+  return {
+    x: LATCH_POS.x,
+    y: LATCH_POS.y,
+    radius: LATCH_POS.radius,
+    activated: false,
+    latchProgress: 0, // 0..1 charging progress while strip is inside 65-75
+    flashTimer: 0, // visual burst timer upon activation
+    lockedHintTimer: 0, // brief reminder if player tries activating outside 65-75
+  };
+}
+
 /**
  * Returns true when the bimetallic strip temperature is within the target 65-75 band.
  * @param {number} temp
@@ -1254,6 +1271,223 @@ export function renderTemperatureMeter(ctx, strip, time = 0) {
   ctx.restore();
 }
 
+function getPointAlongPolyline(points, distance) {
+  let remaining = distance;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (remaining <= segLen && segLen > 0) {
+      const t = remaining / segLen;
+      return {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+      };
+    }
+    remaining -= segLen;
+  }
+  return points[points.length - 1];
+}
+
+function getPolylineLength(points) {
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    total += Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+  }
+  return total;
+}
+
+/**
+ * Renders the circuit conduit, latch relay connected to the bimetallic strip,
+ * and animated activation lights / energy pulses toward the beacon.
+ */
+export function renderCircuitSystem(ctx, strip, circuit, beacon, time) {
+  const inTarget = isStripInTargetRange(strip.temp);
+  const contactX = strip.x + 16;
+  const contactY = strip.y - (0.7 - 0.3) * 18;
+
+  const inputWire = [
+    { x: contactX, y: contactY },
+    { x: contactX + 16, y: contactY },
+    { x: circuit.x - 22, y: circuit.y },
+  ];
+
+  const outputWire = [
+    { x: circuit.x + 20, y: circuit.y },
+    { x: 576, y: circuit.y },
+    { x: 576, y: 315 },
+    { x: 705, y: 315 },
+    { x: 705, y: beacon.y },
+    { x: beacon.x, y: beacon.y },
+  ];
+
+  const drawWire = (pts, strokeStyle, lineWidth, dashed = false) => {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dashed ? [6, 6] : []);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i += 1) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // 1. Input wire (Bimetallic strip contact -> Circuit Latch)
+  drawWire(inputWire, 'rgba(18, 24, 52, 0.9)', 5);
+  if (circuit.activated || inTarget) {
+    drawWire(inputWire, 'rgba(124, 242, 194, 0.45)', 4.5);
+    drawWire(inputWire, '#7cf2c2', 1.8);
+  } else {
+    drawWire(inputWire, 'rgba(116, 136, 198, 0.42)', 1.8, true);
+  }
+
+  // 2. Output conduit (Circuit Latch -> Beacon)
+  drawWire(outputWire, 'rgba(16, 22, 48, 0.85)', 5.5);
+  if (circuit.activated) {
+    const pulseGlow = 0.45 + 0.25 * Math.sin(time * 5);
+    drawWire(outputWire, `rgba(124, 242, 194, ${pulseGlow.toFixed(3)})`, 5.5);
+    drawWire(outputWire, '#a8ffe0', 2);
+
+    // Animated traveling light beads along the powered circuit conduit
+    const totalLen = getPolylineLength(outputWire);
+    const beadCount = 5;
+    for (let i = 0; i < beadCount; i += 1) {
+      const dist = ((time * 220 + (i * totalLen) / beadCount) % totalLen);
+      const pos = getPointAlongPolyline(outputWire, dist);
+      ctx.fillStyle = '#fff5bd';
+      ctx.shadowColor = '#7cf2c2';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+  } else {
+    drawWire(outputWire, 'rgba(104, 122, 182, 0.35)', 1.6, true);
+  }
+
+  // Junction node LEDs along the output conduit
+  for (let i = 1; i < outputWire.length - 1; i += 1) {
+    const node = outputWire[i];
+    ctx.fillStyle = circuit.activated ? '#7cf2c2' : '#2a3362';
+    ctx.strokeStyle = circuit.activated ? '#ffffff' : 'rgba(130, 152, 214, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // 3. Circuit Latch Relay Housing at (circuit.x, circuit.y)
+  ctx.save();
+  ctx.translate(circuit.x, circuit.y);
+
+  // Activation shockwave flash ring
+  if (circuit.flashTimer > 0) {
+    const progress = 1 - circuit.flashTimer / 0.7;
+    ctx.strokeStyle = `rgba(124, 242, 194, ${(1 - progress).toFixed(3)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22 + progress * 46, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Outer charging progress arc when inside 65-75
+  if (!circuit.activated && inTarget && circuit.latchProgress > 0) {
+    ctx.strokeStyle = '#7cf2c2';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(
+      0,
+      0,
+      23,
+      -Math.PI * 0.5,
+      -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, circuit.latchProgress)
+    );
+    ctx.stroke();
+  }
+
+  // Relay stone & brass casing
+  ctx.fillStyle = circuit.activated ? '#102c32' : '#182044';
+  ctx.strokeStyle = circuit.activated
+    ? '#7cf2c2'
+    : inTarget
+      ? '#ffd666'
+      : '#6e7eb8';
+  ctx.lineWidth = circuit.activated || inTarget ? 2.2 : 1.5;
+  roundRect(ctx, -18, -16, 36, 32, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Mechanical latch lever arm (open at -38 deg, snapped closed at 0 deg when activated)
+  const leverAngle = circuit.activated ? 0 : -0.66;
+  ctx.fillStyle = '#e8b954';
+  ctx.beginPath();
+  ctx.arc(-9, 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(9, 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(-9, 2);
+  ctx.rotate(leverAngle);
+  ctx.strokeStyle = circuit.activated ? '#7cf2c2' : '#ffd666';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(18, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Status indicator LED on top of the latch housing
+  ctx.fillStyle = circuit.activated
+    ? '#7cf2c2'
+    : inTarget
+      ? '#ffd666'
+      : '#ff7084';
+  ctx.beginPath();
+  ctx.arc(0, -8, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Latch caption beneath the relay
+  ctx.textAlign = 'center';
+  ctx.font = '600 10px "Inter", "Segoe UI", system-ui, sans-serif';
+  if (circuit.activated) {
+    ctx.fillStyle = '#7cf2c2';
+    ctx.fillText('CIRCUIT LATCHED ✓', 0, 28);
+  } else if (inTarget) {
+    ctx.fillStyle = '#ffd666';
+    ctx.fillText('LATCH READY (F / Click)', 0, 28);
+  } else {
+    ctx.fillStyle = 'rgba(155, 178, 212, 0.82)';
+    ctx.fillText('LATCH (65–75)', 0, 28);
+  }
+
+  // Blocked activation hint if user tried clicking/pressing F outside 65-75
+  if (circuit.lockedHintTimer > 0) {
+    ctx.fillStyle = 'rgba(32, 14, 28, 0.92)';
+    ctx.strokeStyle = '#ff7084';
+    ctx.lineWidth = 1.25;
+    roundRect(ctx, -96, -42, 192, 20, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffb4c0';
+    ctx.font = '700 10px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('REACH TEMP 65–75 TO LATCH', 0, -29);
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
 /**
  * Draws the sweeping observatory telescope scanner beam.
  * @param {CanvasRenderingContext2D} ctx
@@ -1314,29 +1548,55 @@ export function renderScannerBeam(ctx, beam) {
 }
 
 /**
- * Draws the target celestial node.
+ * Draws the target celestial node (locked until the bimetallic circuit latches).
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ x: number, y: number, radius: number }} beacon
  * @param {number} time
+ * @param {boolean} [unlocked]
  */
-export function renderBeacon(ctx, beacon, time) {
+export function renderBeacon(ctx, beacon, time, unlocked = true) {
   const pulse = 1 + 0.14 * Math.sin(time * 4);
   ctx.save();
-  ctx.fillStyle = 'rgba(255, 214, 102, 0.14)';
-  ctx.beginPath();
-  ctx.arc(beacon.x, beacon.y, beacon.radius * 1.9 * pulse, 0, Math.PI * 2);
-  ctx.fill();
+  if (unlocked) {
+    ctx.fillStyle = 'rgba(124, 242, 194, 0.16)';
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius * 2.15 * pulse, 0, Math.PI * 2);
+    ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255, 214, 102, 0.5)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(beacon.x, beacon.y, beacon.radius * 1.45 * pulse, 0, Math.PI * 2);
-  ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 214, 102, 0.65)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius * 1.45 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
 
-  ctx.fillStyle = '#ffd666';
-  ctx.beginPath();
-  ctx.arc(beacon.x, beacon.y, beacon.radius * 0.65, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.fillStyle = '#ffd666';
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 10px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#7cf2c2';
+    ctx.fillText('BEACON ACTIVE', beacon.x, beacon.y + beacon.radius + 16);
+  } else {
+    ctx.strokeStyle = 'rgba(145, 168, 214, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius * 1.45, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = 'rgba(255, 214, 102, 0.36)';
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.font = '600 10px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(176, 196, 232, 0.78)';
+    ctx.fillText('POWER LOCKED', beacon.x, beacon.y + beacon.radius + 16);
+  }
   ctx.restore();
 }
 

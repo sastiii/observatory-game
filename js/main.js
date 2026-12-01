@@ -1,5 +1,11 @@
 import { GameState, StateMachine } from './state.js';
 import {
+  playCircuitActivatedSound,
+  playCircuitLockedSound,
+  playActionTickSound,
+  playCaughtSound,
+} from './audio.js';
+import {
   LOGICAL_WIDTH,
   LOGICAL_HEIGHT,
   LightingZone,
@@ -8,8 +14,11 @@ import {
   createStarfield,
   createShadowState,
   createBimetallicStrip,
+  createCircuitState,
+  isStripInTargetRange,
   getLightingZoneAt,
   renderObservatoryBackdrop,
+  renderCircuitSystem,
   renderBimetallicStrip,
   renderControlModeIndicator,
   renderMenuButton,
@@ -76,6 +85,7 @@ const world = {
   beacon: { x: 1050, y: 195, radius: 18 },
   shadow: createShadowState(870),
   strip: createBimetallicStrip(450, 385, 35),
+  circuit: createCircuitState(),
   beam: {
     x: 640,
     y: 375,
@@ -123,6 +133,45 @@ function isCoolingActive() {
   return keys.has('KeyC') || activePointerAction === 'COOL';
 }
 
+function activateCircuit() {
+  if (world.circuit.activated) return;
+  world.circuit.activated = true;
+  world.circuit.latchProgress = 1;
+  world.circuit.flashTimer = 0.7;
+  world.circuit.lockedHintTimer = 0;
+  playCircuitActivatedSound();
+}
+
+function tryManualLatch() {
+  if (world.circuit.activated) return;
+  if (isStripInTargetRange(world.strip.temp)) {
+    activateCircuit();
+  } else {
+    world.circuit.lockedHintTimer = 1.6;
+    playCircuitLockedSound();
+  }
+}
+
+function updateCircuitLatch(dt) {
+  if (world.circuit.flashTimer > 0) {
+    world.circuit.flashTimer = Math.max(0, world.circuit.flashTimer - dt);
+  }
+  if (world.circuit.lockedHintTimer > 0) {
+    world.circuit.lockedHintTimer = Math.max(0, world.circuit.lockedHintTimer - dt);
+  }
+
+  if (world.circuit.activated) return;
+
+  if (isStripInTargetRange(world.strip.temp)) {
+    world.circuit.latchProgress = Math.min(1, world.circuit.latchProgress + dt / 0.6);
+    if (world.circuit.latchProgress >= 1) {
+      activateCircuit();
+    }
+  } else {
+    world.circuit.latchProgress = Math.max(0, world.circuit.latchProgress - dt * 1.5);
+  }
+}
+
 function loadLevel(index) {
   const cfg = LEVELS[index];
   world.player.x = cfg.playerStart.x;
@@ -137,6 +186,7 @@ function loadLevel(index) {
   world.strip.temp = 35;
   world.strip.zone = getLightingZoneAt(world.strip.x, world.strip.y, world.shadow);
   world.strip.rate = STRIP_TEMP_RATES[world.strip.zone] ?? 0;
+  world.circuit = createCircuitState();
   controlMode = 'MOVE';
   activePointerAction = null;
   playerMoveTarget = null;
@@ -187,11 +237,21 @@ function renderHud(context) {
   context.textAlign = 'left';
   context.fillText(LEVELS[levelIndex].name, 28, 34);
 
+  context.font = '600 12px "Inter", "Segoe UI", system-ui, sans-serif';
+  context.fillStyle = world.circuit.activated ? '#7cf2c2' : '#ffd666';
+  context.fillText(
+    world.circuit.activated
+      ? 'CIRCUIT: LATCHED ✓  (Reach Golden Beacon)'
+      : 'CIRCUIT: LOCKED  (Bring Strip to 65–75 to Latch)',
+    28,
+    54
+  );
+
   context.textAlign = 'right';
   context.fillStyle = 'rgba(145, 174, 216, 0.85)';
   context.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
   context.fillText(
-    `STATE: ${fsm.current}  |  H: Heat  |  C: Cool  |  Tab / E: Shadow`,
+    `STATE: ${fsm.current}  |  H: Heat  |  C: Cool  |  F: Latch  |  Tab / E: Shadow`,
     HUD_RECTS.menuBtn.x - 14,
     34
   );
@@ -291,18 +351,22 @@ const fsm = new StateMachine(GameState.MENU, {
       world.shadow.x += (world.shadow.targetX - world.shadow.x) * shadowEase;
 
       updateStripTemperature(dt);
+      updateCircuitLatch(dt);
 
       const cfg = LEVELS[levelIndex].beam;
       world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
 
       if (isPlayerInsideBeam()) {
         world.beam.alert = true;
+        playCaughtSound();
         fsm.transition(GameState.CAUGHT);
         return;
       }
 
       if (isPlayerAtBeacon()) {
-        if (levelIndex + 1 < LEVELS.length) {
+        if (!world.circuit.activated) {
+          world.circuit.lockedHintTimer = Math.max(world.circuit.lockedHintTimer, 0.4);
+        } else if (levelIndex + 1 < LEVELS.length) {
           fsm.transition(GameState.LEVEL_COMPLETE);
         } else {
           fsm.transition(GameState.VICTORY);
@@ -323,9 +387,16 @@ const fsm = new StateMachine(GameState.MENU, {
         world.shadow,
         shadowMode || isHeatingActive() || isCoolingActive()
       );
+      renderCircuitSystem(
+        context,
+        world.strip,
+        world.circuit,
+        world.beacon,
+        totalTime
+      );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
-      renderBeacon(context, world.beacon, totalTime);
+      renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       renderHud(context);
       renderMenuButton(context, hoveredControl === 'MENU');
@@ -344,9 +415,16 @@ const fsm = new StateMachine(GameState.MENU, {
   [GameState.LEVEL_COMPLETE]: {
     render(context) {
       renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
+      renderCircuitSystem(
+        context,
+        world.strip,
+        world.circuit,
+        world.beacon,
+        totalTime
+      );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
-      renderBeacon(context, world.beacon, totalTime);
+      renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       renderOverlayCard(context, {
         eyebrow: LEVELS[levelIndex].name,
@@ -362,9 +440,16 @@ const fsm = new StateMachine(GameState.MENU, {
   [GameState.CAUGHT]: {
     render(context) {
       renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
+      renderCircuitSystem(
+        context,
+        world.strip,
+        world.circuit,
+        world.beacon,
+        totalTime
+      );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
-      renderBeacon(context, world.beacon, totalTime);
+      renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       renderOverlayCard(context, {
         eyebrow: 'Optical Intrusion Alert',
@@ -420,6 +505,10 @@ function getCanvasLogicalPoint(event) {
   };
 }
 
+function isPointNearLatch(pt) {
+  return Math.hypot(pt.x - world.circuit.x, pt.y - world.circuit.y) <= world.circuit.radius + 6;
+}
+
 function getHoveredControlId(pt) {
   if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
     return 'MENU';
@@ -430,6 +519,7 @@ function getHoveredControlId(pt) {
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) return 'COOL';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) return 'HEAT';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.modePill)) return 'MODE';
+  if (isPointNearLatch(pt)) return 'LATCH';
   return null;
 }
 
@@ -456,18 +546,25 @@ canvas.addEventListener('pointerdown', (event) => {
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) {
     activePointerAction = 'COOL';
     stepShadowToward(world.strip.x, 165);
+    playActionTickSound(false);
     return;
   }
 
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) {
     activePointerAction = 'HEAT';
     stepShadowToward(900, 165);
+    playActionTickSound(true);
     return;
   }
 
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.modePill)) {
     controlMode = controlMode === 'MOVE' ? 'SHADOW' : 'MOVE';
     playerMoveTarget = null;
+    return;
+  }
+
+  if (isPointNearLatch(pt)) {
+    tryManualLatch();
     return;
   }
 
@@ -515,10 +612,16 @@ window.addEventListener('keydown', (event) => {
     }
     if (event.code === 'KeyH') {
       stepShadowToward(900, 165);
+      playActionTickSound(true);
       return;
     }
     if (event.code === 'KeyC') {
       stepShadowToward(world.strip.x, 165);
+      playActionTickSound(false);
+      return;
+    }
+    if (event.code === 'KeyF') {
+      tryManualLatch();
       return;
     }
   }
