@@ -358,18 +358,23 @@ function renderBalconyArchitecture(ctx) {
 
   ctx.restore(); // End interior balcony clip
 
-  // Stone balustrade border & golden brass inner trim
+  // Stone balustrade border, recessed ledge shadow, & golden brass inner trim
+  ctx.strokeStyle = 'rgba(4, 6, 18, 0.55)';
+  ctx.lineWidth = 18;
+  traceBalconyPath(ctx, 6);
+  ctx.stroke();
+
   ctx.strokeStyle = '#252a54';
   ctx.lineWidth = 13;
   traceBalconyPath(ctx, 2);
   ctx.stroke();
 
-  ctx.strokeStyle = '#393f74';
+  ctx.strokeStyle = '#3d447e';
   ctx.lineWidth = 3;
   traceBalconyPath(ctx, -2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(245, 196, 92, 0.34)';
+  ctx.strokeStyle = 'rgba(245, 196, 92, 0.38)';
   ctx.lineWidth = 1.5;
   traceBalconyPath(ctx, 8);
   ctx.stroke();
@@ -393,13 +398,32 @@ function renderBalconyArchitecture(ctx) {
   ];
   for (const [px, py] of pillars) {
     ctx.fillStyle = '#272c58';
-    ctx.strokeStyle = '#4c518b';
+    ctx.strokeStyle = '#525898';
     ctx.lineWidth = 1.5;
     ctx.fillRect(px - 8, py - 8, 16, 16);
     ctx.strokeRect(px - 8, py - 8, 16, 16);
 
-    ctx.fillStyle = 'rgba(255, 212, 112, 0.45)';
+    ctx.fillStyle = 'rgba(255, 212, 112, 0.52)';
     ctx.fillRect(px - 3, py - 3, 6, 6);
+  }
+
+  // Decorative inlaid brass corner medallions inside the 4 terrace corners
+  const medallions = [
+    [168, 148],
+    [1112, 148],
+    [1112, 612],
+    [168, 612],
+  ];
+  for (const [mx, my] of medallions) {
+    ctx.strokeStyle = 'rgba(245, 196, 92, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(mx, my, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(138, 114, 214, 0.16)';
+    ctx.beginPath();
+    ctx.arc(mx, my, 5, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.restore();
@@ -695,14 +719,26 @@ function renderDecorativeTelescope(ctx) {
   ctx.save();
   ctx.translate(tx, ty);
 
-  // Stone overlook platform under the telescope
+  // Stone overlook platform & vernier degree ring under the telescope
   ctx.fillStyle = '#242854';
-  ctx.strokeStyle = 'rgba(255, 212, 112, 0.45)';
+  ctx.strokeStyle = 'rgba(255, 212, 112, 0.48)';
   ctx.lineWidth = 1.75;
   ctx.beginPath();
   ctx.arc(0, 0, 26, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(176, 152, 240, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, 20, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18);
+    ctx.lineTo(Math.cos(a) * 22, Math.sin(a) * 22);
+    ctx.stroke();
+  }
 
   // Cast shadow on pedestal
   ctx.fillStyle = 'rgba(4, 6, 18, 0.55)';
