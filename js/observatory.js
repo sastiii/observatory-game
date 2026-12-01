@@ -1802,6 +1802,23 @@ export function renderScannerBeam(ctx, beam) {
   ctx.closePath();
   ctx.fill();
 
+  // Crisp optical edge rays & outer range arc for exact visibility
+  ctx.strokeStyle = beam.alert
+    ? 'rgba(255, 112, 132, 0.55)'
+    : 'rgba(115, 210, 255, 0.34)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(beam.x, beam.y);
+  ctx.arc(
+    beam.x,
+    beam.y,
+    beam.range,
+    beam.angle - beam.halfFov,
+    beam.angle + beam.halfFov
+  );
+  ctx.closePath();
+  ctx.stroke();
+
   // Rotating observatory scanner turret aligned with beam.angle
   ctx.save();
   ctx.translate(beam.x, beam.y);
@@ -1811,9 +1828,13 @@ export function renderScannerBeam(ctx, beam) {
   ctx.lineWidth = 1.6;
   ctx.fillRect(-4, -5.5, 22, 11);
   ctx.strokeRect(-4, -5.5, 22, 11);
+
+  // Glowing objective lens tip
+  ctx.fillStyle = beam.alert ? '#ff8fa3' : '#94e4ff';
+  ctx.fillRect(16, -4, 3, 8);
   ctx.restore();
 
-  // Telescope mount hub
+  // Telescope mount hub & center lens dot
   ctx.fillStyle = '#1b2c4c';
   ctx.strokeStyle = beam.alert ? '#ff7084' : '#73c7ff';
   ctx.lineWidth = 2;
@@ -1821,6 +1842,11 @@ export function renderScannerBeam(ctx, beam) {
   ctx.arc(beam.x, beam.y, 13, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  ctx.fillStyle = beam.alert ? '#ff7084' : '#73c7ff';
+  ctx.beginPath();
+  ctx.arc(beam.x, beam.y, 3.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1835,12 +1861,23 @@ export function renderBeacon(ctx, beacon, time, unlocked = true) {
   const pulse = 1 + 0.14 * Math.sin(time * 4);
   ctx.save();
   if (unlocked) {
-    ctx.fillStyle = 'rgba(124, 242, 194, 0.16)';
+    const aura = ctx.createRadialGradient(
+      beacon.x,
+      beacon.y,
+      4,
+      beacon.x,
+      beacon.y,
+      beacon.radius * 2.4 * pulse
+    );
+    aura.addColorStop(0, 'rgba(255, 228, 130, 0.45)');
+    aura.addColorStop(0.5, 'rgba(124, 242, 194, 0.22)');
+    aura.addColorStop(1, 'rgba(124, 242, 194, 0)');
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(beacon.x, beacon.y, beacon.radius * 2.15 * pulse, 0, Math.PI * 2);
+    ctx.arc(beacon.x, beacon.y, beacon.radius * 2.4 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(255, 214, 102, 0.65)';
+    ctx.strokeStyle = 'rgba(255, 214, 102, 0.72)';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(beacon.x, beacon.y, beacon.radius * 1.45 * pulse, 0, Math.PI * 2);
@@ -1849,6 +1886,11 @@ export function renderBeacon(ctx, beacon, time, unlocked = true) {
     ctx.fillStyle = '#ffd666';
     ctx.beginPath();
     ctx.arc(beacon.x, beacon.y, beacon.radius * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff8dc';
+    ctx.beginPath();
+    ctx.arc(beacon.x - 2, beacon.y - 2, beacon.radius * 0.26, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.textAlign = 'center';
