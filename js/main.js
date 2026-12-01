@@ -3,6 +3,7 @@ import {
   playCircuitActivatedSound,
   playCircuitLockedSound,
   playActionTickSound,
+  playWarningSound,
   playCaughtSound,
 } from './audio.js';
 import {
@@ -24,6 +25,7 @@ import {
   renderBimetallicStrip,
   renderSentry,
   renderNoiseMeter,
+  renderWarningBanner,
   renderControlModeIndicator,
   renderMenuButton,
   renderTemperatureMeter,
@@ -221,6 +223,12 @@ function updateSentryPatrol(dt) {
     s.x += (dx / dist) * step;
     s.y += (dy / dist) * step;
   }
+
+  const distToPlayer = Math.hypot(
+    world.player.x - s.x,
+    world.player.y - s.y
+  );
+  s.approaching = distToPlayer <= s.warningRadius;
 }
 
 function isPlayerInsideSentryRange() {
@@ -460,6 +468,10 @@ const fsm = new StateMachine(GameState.MENU, {
         return;
       }
 
+      if (world.noise.level >= world.noise.highThreshold || world.sentry.approaching) {
+        playWarningSound();
+      }
+
       if (isPlayerInsideBeam()) {
         world.beam.alert = true;
         caughtReason = 'SCANNER';
@@ -515,6 +527,14 @@ const fsm = new StateMachine(GameState.MENU, {
       renderHud(context);
       renderMenuButton(context, hoveredControl === 'MENU');
       renderNoiseMeter(context, world.noise, totalTime);
+      renderWarningBanner(
+        context,
+        {
+          highNoise: world.noise.level >= world.noise.highThreshold,
+          sentryApproaching: world.sentry.approaching,
+        },
+        totalTime
+      );
       renderControlModeIndicator(context, {
         isShadowMode: shadowMode,
         shiftHeld: isShiftHeld(),

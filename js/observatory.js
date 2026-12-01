@@ -1663,6 +1663,17 @@ export function renderSentry(ctx, sentry, time) {
       ? 'rgba(255, 196, 84, 0.78)'
       : 'rgba(255, 112, 144, 0.52)';
 
+  // Outer proximity warning ring when player approaches sentry
+  if (sentry.approaching && !sentry.alert) {
+    ctx.strokeStyle = 'rgba(255, 214, 102, 0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(sentry.x, sentry.y, sentry.warningRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
   ctx.fillStyle = detectFill;
   ctx.strokeStyle = detectStroke;
   ctx.lineWidth = sentry.alert || sentry.approaching ? 2 : 1.5;
@@ -1706,6 +1717,22 @@ export function renderSentry(ctx, sentry, time) {
       ? '#ffd666'
       : 'rgba(255, 174, 196, 0.88)';
   ctx.fillText('SENTRY', sentry.x, sentry.y + 26);
+
+  // Pulsing '!' alert badge above sentry when approaching or triggered
+  if (sentry.approaching || sentry.alert) {
+    const badgeAlpha = 0.72 + 0.28 * Math.sin(time * 9);
+    ctx.fillStyle = sentry.alert
+      ? `rgba(255, 90, 118, ${badgeAlpha.toFixed(3)})`
+      : `rgba(255, 214, 102, ${badgeAlpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sentry.x, sentry.y - 26, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#090e24';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 11px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('!', sentry.x, sentry.y - 25.5);
+  }
 
   ctx.restore();
 }
@@ -1803,6 +1830,49 @@ export function renderNoiseMeter(ctx, noise, time = 0) {
     panelY + panelH * 0.5 + 0.5
   );
 
+  ctx.restore();
+}
+
+/**
+ * Displays a clear top-center warning banner when the sentry approaches or noise becomes high.
+ */
+export function renderWarningBanner(
+  ctx,
+  { highNoise, sentryApproaching },
+  time = 0
+) {
+  if (!highNoise && !sentryApproaching) return;
+
+  const message =
+    highNoise && sentryApproaching
+      ? 'WARNING: SENTRY NEAR & HIGH NOISE!'
+      : highNoise
+        ? 'WARNING: HIGH NOISE — SENTRY ALERT!'
+        : 'WARNING: SENTRY APPROACHING!';
+
+  const bannerW = 330;
+  const bannerH = 26;
+  const bannerX = (LOGICAL_WIDTH - bannerW) * 0.5;
+  const bannerY = 96;
+  const pulse = 0.72 + 0.28 * Math.sin(time * 9);
+
+  ctx.save();
+  ctx.fillStyle = highNoise
+    ? 'rgba(46, 12, 24, 0.92)'
+    : 'rgba(42, 28, 12, 0.92)';
+  ctx.strokeStyle = highNoise
+    ? `rgba(255, 96, 120, ${pulse.toFixed(3)})`
+    : `rgba(255, 214, 102, ${pulse.toFixed(3)})`;
+  ctx.lineWidth = 1.6;
+  roundRect(ctx, bannerX, bannerY, bannerW, bannerH, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = highNoise ? '#ff9eb0' : '#ffe494';
+  ctx.fillText(message, LOGICAL_WIDTH * 0.5, bannerY + bannerH * 0.5 + 0.5);
   ctx.restore();
 }
 
