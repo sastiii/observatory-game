@@ -18,6 +18,8 @@ import {
   createShadowState,
   createBimetallicStrip,
   createCircuitState,
+  spawnCircuitBurst,
+  updateCircuitParticles,
   createSentryState,
   createNoiseState,
   isStripInTargetRange,
@@ -195,6 +197,8 @@ function activateCircuit() {
   world.circuit.latchProgress = 1;
   world.circuit.flashTimer = 0.7;
   world.circuit.lockedHintTimer = 0;
+  spawnCircuitBurst(world.circuit, world.circuit.x, world.circuit.y, 20, '#7cf2c2');
+  spawnCircuitBurst(world.circuit, world.beacon.x, world.beacon.y, 16, '#ffd666');
   playCircuitActivatedSound();
 }
 
@@ -209,6 +213,7 @@ function tryManualLatch() {
 }
 
 function updateCircuitLatch(dt) {
+  updateCircuitParticles(world.circuit, dt);
   if (world.circuit.flashTimer > 0) {
     world.circuit.flashTimer = Math.max(0, world.circuit.flashTimer - dt);
   }

@@ -919,7 +919,45 @@ export function createCircuitState(x = LATCH_POS.x, y = LATCH_POS.y) {
     latchProgress: 0, // 0..1 charging progress while strip is inside 65-75
     flashTimer: 0, // visual burst timer upon activation
     lockedHintTimer: 0, // brief reminder if player tries activating outside 65-75
+    particles: [], // activation spark particles
   };
+}
+
+/**
+ * Spawns glowing spark burst particles for circuit or beacon activation.
+ */
+export function spawnCircuitBurst(circuit, x, y, count = 18, color = '#7cf2c2') {
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.PI * 2 * i) / count + (i % 3) * 0.12;
+    const speed = 48 + (i % 5) * 26;
+    circuit.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.55 + (i % 4) * 0.14,
+      maxLife: 0.55 + (i % 4) * 0.14,
+      radius: 1.8 + (i % 3) * 0.9,
+      color,
+    });
+  }
+}
+
+/**
+ * Updates active circuit burst particles using delta-time.
+ */
+export function updateCircuitParticles(circuit, dt) {
+  for (let i = circuit.particles.length - 1; i >= 0; i -= 1) {
+    const p = circuit.particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= Math.exp(-3.2 * dt);
+    p.vy *= Math.exp(-3.2 * dt);
+    p.life -= dt;
+    if (p.life <= 0) {
+      circuit.particles.splice(i, 1);
+    }
+  }
 }
 
 /**
@@ -1573,6 +1611,7 @@ export function renderCircuitSystem(ctx, strip, circuit, beacon, time) {
   drawWire(outputWire, 'rgba(16, 22, 48, 0.85)', 5.5);
   if (circuit.activated) {
     const pulseGlow = 0.45 + 0.25 * Math.sin(time * 5);
+    drawWire(outputWire, 'rgba(124, 242, 194, 0.18)', 11);
     drawWire(outputWire, `rgba(124, 242, 194, ${pulseGlow.toFixed(3)})`, 5.5);
     drawWire(outputWire, '#a8ffe0', 2);
 
@@ -1584,14 +1623,30 @@ export function renderCircuitSystem(ctx, strip, circuit, beacon, time) {
       const pos = getPointAlongPolyline(outputWire, dist);
       ctx.fillStyle = '#fff5bd';
       ctx.shadowColor = '#7cf2c2';
-      ctx.shadowBlur = 8;
+      ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, 3.4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.shadowBlur = 0;
   } else {
     drawWire(outputWire, 'rgba(104, 122, 182, 0.35)', 1.6, true);
+  }
+
+  // Render glowing circuit spark particles
+  if (circuit.particles && circuit.particles.length > 0) {
+    for (const p of circuit.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Junction node LEDs along the output conduit
