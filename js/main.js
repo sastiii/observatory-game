@@ -16,12 +16,14 @@ import {
   createBimetallicStrip,
   createCircuitState,
   createSentryState,
+  createNoiseState,
   isStripInTargetRange,
   getLightingZoneAt,
   renderObservatoryBackdrop,
   renderCircuitSystem,
   renderBimetallicStrip,
   renderSentry,
+  renderNoiseMeter,
   renderControlModeIndicator,
   renderMenuButton,
   renderTemperatureMeter,
@@ -112,6 +114,7 @@ const world = {
   strip: createBimetallicStrip(450, 385, 35),
   circuit: createCircuitState(),
   sentry: createSentryState(LEVELS[0].sentry),
+  noise: createNoiseState(),
   beam: {
     x: 640,
     y: 375,
@@ -228,6 +231,27 @@ function isPlayerInsideSentryRange() {
   return dist <= world.sentry.detectRadius + world.player.radius * 0.45;
 }
 
+function addNoise(amount) {
+  world.noise.level = Math.max(
+    world.noise.min,
+    Math.min(world.noise.max, world.noise.level + amount)
+  );
+}
+
+function updateNoise(dt, { heating, cooling, shadowAdjusting, playerMoving }) {
+  if (heating || cooling) {
+    world.noise.makingNoise = true;
+    addNoise(18 * dt);
+  } else if (shadowAdjusting) {
+    world.noise.makingNoise = true;
+    addNoise(14 * dt);
+  } else {
+    world.noise.makingNoise = false;
+    const decayRate = playerMoving ? 10 : 16;
+    addNoise(-decayRate * dt);
+  }
+}
+
 function loadLevel(index) {
   const cfg = LEVELS[index];
   world.player.x = cfg.playerStart.x;
@@ -244,6 +268,7 @@ function loadLevel(index) {
   world.strip.rate = STRIP_TEMP_RATES[world.strip.zone] ?? 0;
   world.circuit = createCircuitState();
   world.sentry = createSentryState(cfg.sentry);
+  world.noise = createNoiseState();
   caughtReason = 'SCANNER';
   controlMode = 'MOVE';
   activePointerAction = null;
@@ -408,12 +433,32 @@ const fsm = new StateMachine(GameState.MENU, {
       const shadowEase = 1 - Math.exp(-12 * dt);
       world.shadow.x += (world.shadow.targetX - world.shadow.x) * shadowEase;
 
+      const playerMoving =
+        !isShadowControlActive() &&
+        !heating &&
+        !cooling &&
+        (moveX !== 0 || moveY !== 0 || Boolean(playerMoveTarget));
+
       updateStripTemperature(dt);
       updateCircuitLatch(dt);
       updateSentryPatrol(dt);
+      updateNoise(dt, {
+        heating,
+        cooling,
+        shadowAdjusting: isShadowControlActive() && moveX !== 0,
+        playerMoving,
+      });
 
       const cfg = LEVELS[levelIndex].beam;
       world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
+
+      if (world.noise.level >= world.noise.max) {
+        world.sentry.alert = true;
+        caughtReason = 'NOISE';
+        playCaughtSound();
+        fsm.transition(GameState.CAUGHT);
+        return;
+      }
 
       if (isPlayerInsideBeam()) {
         world.beam.alert = true;
@@ -469,6 +514,7 @@ const fsm = new StateMachine(GameState.MENU, {
       renderPlayer(context, world.player);
       renderHud(context);
       renderMenuButton(context, hoveredControl === 'MENU');
+      renderNoiseMeter(context, world.noise, totalTime);
       renderControlModeIndicator(context, {
         isShadowMode: shadowMode,
         shiftHeld: isShiftHeld(),
@@ -633,6 +679,7 @@ canvas.addEventListener('pointerdown', (event) => {
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) {
     activePointerAction = 'COOL';
     stepShadowToward(world.strip.x, 165);
+    addNoise(5);
     playActionTickSound(false);
     return;
   }
@@ -640,6 +687,7 @@ canvas.addEventListener('pointerdown', (event) => {
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) {
     activePointerAction = 'HEAT';
     stepShadowToward(900, 165);
+    addNoise(5);
     playActionTickSound(true);
     return;
   }
@@ -699,11 +747,13 @@ window.addEventListener('keydown', (event) => {
     }
     if (event.code === 'KeyH') {
       stepShadowToward(900, 165);
+      addNoise(5);
       playActionTickSound(true);
       return;
     }
     if (event.code === 'KeyC') {
       stepShadowToward(world.strip.x, 165);
+      addNoise(5);
       playActionTickSound(false);
       return;
     }

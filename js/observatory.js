@@ -1711,6 +1711,102 @@ export function renderSentry(ctx, sentry, time) {
 }
 
 /**
+ * Creates the acoustic noise meter state (0..100).
+ */
+export function createNoiseState() {
+  return {
+    level: 0,
+    min: 0,
+    max: 100,
+    highThreshold: 70,
+    makingNoise: false,
+  };
+}
+
+/**
+ * Renders the upper-right noise meter bar and numeric readout.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {ReturnType<typeof createNoiseState>} noise
+ * @param {number} [time]
+ */
+export function renderNoiseMeter(ctx, noise, time = 0) {
+  const ratio = Math.max(0, Math.min(1, noise.level / noise.max));
+  const displayNoise = Math.round(noise.level);
+  const isHigh = noise.level >= noise.highThreshold;
+
+  const panelW = 250;
+  const panelH = 24;
+  const panelX = LOGICAL_WIDTH - 26 - panelW;
+  const panelY = 48;
+
+  ctx.save();
+
+  const pulse = isHigh ? 0.65 + 0.35 * Math.sin(time * 9) : 1;
+  ctx.fillStyle = isHigh ? 'rgba(38, 14, 24, 0.92)' : 'rgba(8, 12, 30, 0.88)';
+  ctx.strokeStyle = isHigh
+    ? `rgba(255, 112, 132, ${pulse.toFixed(3)})`
+    : 'rgba(130, 168, 224, 0.45)';
+  ctx.lineWidth = isHigh ? 1.8 : 1.25;
+  roundRect(ctx, panelX, panelY, panelW, panelH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Label on left
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 10.5px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = isHigh ? '#ff94a8' : '#cfe2ff';
+  ctx.fillText('NOISE', panelX + 12, panelY + panelH * 0.5 + 0.5);
+
+  // Visual meter track
+  const barX = panelX + 56;
+  const barY = panelY + 7.5;
+  const barW = 124;
+  const barH = 9;
+
+  ctx.fillStyle = 'rgba(20, 26, 52, 0.95)';
+  ctx.strokeStyle = 'rgba(130, 152, 214, 0.32)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, barX, barY, barW, barH, 4.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Filled noise bar
+  const fillW = Math.max(0, barW * ratio);
+  if (fillW > 1) {
+    const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    grad.addColorStop(0, '#73c7ff');
+    grad.addColorStop(0.55, '#b894ff');
+    grad.addColorStop(0.75, '#ffd166');
+    grad.addColorStop(1, '#ff5a76');
+    ctx.fillStyle = grad;
+    roundRect(ctx, barX, barY, fillW, barH, 4.5);
+    ctx.fill();
+  }
+
+  // Threshold marker at 70%
+  const threshX = barX + barW * (noise.highThreshold / noise.max);
+  ctx.strokeStyle = 'rgba(255, 214, 102, 0.75)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(threshX, barY - 1);
+  ctx.lineTo(threshX, barY + barH + 1);
+  ctx.stroke();
+
+  // Numeric readout on right
+  ctx.textAlign = 'right';
+  ctx.font = '700 10.5px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = isHigh ? '#ff8598' : '#dce8ff';
+  ctx.fillText(
+    `${displayNoise}/100`,
+    panelX + panelW - 11,
+    panelY + panelH * 0.5 + 0.5
+  );
+
+  ctx.restore();
+}
+
+/**
  * Draws the player probe inside the dome.
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ x: number, y: number, radius: number }} player
