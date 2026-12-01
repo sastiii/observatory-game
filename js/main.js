@@ -52,7 +52,10 @@ const LEVELS = [
     name: 'Sector I — Outer Aperture',
     playerStart: { x: 220, y: 540 },
     beacon: { x: 1050, y: 195, radius: 18 },
+    strip: { x: 450, y: 385, initialTemp: 35 },
+    latch: { x: 535, y: 345 },
     shadowStartX: 870,
+    noiseMultiplier: 1,
     sentry: {
       waypoints: [
         { x: 820, y: 155 },
@@ -78,24 +81,27 @@ const LEVELS = [
     name: 'Sector II — Zenith Meridian',
     playerStart: { x: 200, y: 190 },
     beacon: { x: 1070, y: 525, radius: 18 },
-    shadowStartX: 870,
+    strip: { x: 800, y: 385, initialTemp: 88 },
+    latch: { x: 885, y: 345 },
+    shadowStartX: 430,
+    noiseMultiplier: 1.25,
     sentry: {
       waypoints: [
-        { x: 810, y: 445 },
-        { x: 945, y: 445 },
-        { x: 945, y: 590 },
-        { x: 810, y: 590 },
+        { x: 825, y: 445 },
+        { x: 955, y: 445 },
+        { x: 955, y: 595 },
+        { x: 825, y: 595 },
       ],
-      speed: 108,
-      detectRadius: 74,
-      warningRadius: 145,
+      speed: 120,
+      detectRadius: 84,
+      warningRadius: 155,
     },
     beam: {
       x: 640,
       y: 375,
       baseAngle: Math.PI * 0.25,
       sweepArc: 1.9,
-      sweepSpeed: 1.45,
+      sweepSpeed: 1.35,
       halfFov: 0.26,
       range: 390,
     },
@@ -254,13 +260,18 @@ function addNoise(amount) {
   );
 }
 
+function getSunlightGoalX() {
+  return world.strip.x < LOGICAL_WIDTH * 0.5 ? 900 : 350;
+}
+
 function updateNoise(dt, { heating, cooling, shadowAdjusting, playerMoving }) {
+  const mult = LEVELS[levelIndex].noiseMultiplier ?? 1;
   if (heating || cooling) {
     world.noise.makingNoise = true;
-    addNoise(18 * dt);
+    addNoise(18 * mult * dt);
   } else if (shadowAdjusting) {
     world.noise.makingNoise = true;
-    addNoise(14 * dt);
+    addNoise(14 * mult * dt);
   } else {
     world.noise.makingNoise = false;
     const decayRate = playerMoving ? 10 : 16;
@@ -279,10 +290,14 @@ function loadLevel(index) {
   world.shadow.x = startShadowX;
   world.shadow.targetX = startShadowX;
   world.shadow.isAdjusting = false;
-  world.strip.temp = 35;
+  world.strip = createBimetallicStrip(
+    cfg.strip.x,
+    cfg.strip.y,
+    cfg.strip.initialTemp
+  );
   world.strip.zone = getLightingZoneAt(world.strip.x, world.strip.y, world.shadow);
   world.strip.rate = STRIP_TEMP_RATES[world.strip.zone] ?? 0;
-  world.circuit = createCircuitState();
+  world.circuit = createCircuitState(cfg.latch.x, cfg.latch.y);
   world.sentry = createSentryState(cfg.sentry);
   world.noise = createNoiseState();
   world.timeRemaining = LEVEL_DURATION_SECONDS;
@@ -413,7 +428,7 @@ const fsm = new StateMachine(GameState.MENU, {
       const cooling = isCoolingActive();
 
       if (heating && !cooling) {
-        stepShadowToward(900, world.shadow.speed * dt);
+        stepShadowToward(getSunlightGoalX(), world.shadow.speed * dt);
         world.shadow.isAdjusting = true;
       } else if (cooling && !heating) {
         stepShadowToward(world.strip.x, world.shadow.speed * dt);
@@ -820,8 +835,8 @@ canvas.addEventListener('pointerdown', (event) => {
 
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) {
     activePointerAction = 'HEAT';
-    stepShadowToward(900, 165);
-    addNoise(5);
+    stepShadowToward(getSunlightGoalX(), 165);
+    addNoise(5 * (LEVELS[levelIndex].noiseMultiplier ?? 1));
     playActionTickSound(true);
     return;
   }
@@ -880,14 +895,14 @@ window.addEventListener('keydown', (event) => {
       return;
     }
     if (event.code === 'KeyH') {
-      stepShadowToward(900, 165);
-      addNoise(5);
+      stepShadowToward(getSunlightGoalX(), 165);
+      addNoise(5 * (LEVELS[levelIndex].noiseMultiplier ?? 1));
       playActionTickSound(true);
       return;
     }
     if (event.code === 'KeyC') {
       stepShadowToward(world.strip.x, 165);
-      addNoise(5);
+      addNoise(5 * (LEVELS[levelIndex].noiseMultiplier ?? 1));
       playActionTickSound(false);
       return;
     }

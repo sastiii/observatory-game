@@ -815,10 +815,10 @@ export const LATCH_POS = Object.freeze({ x: 535, y: 345, radius: 22 });
 /**
  * Creates the circuit latch puzzle state connected to the bimetallic strip.
  */
-export function createCircuitState() {
+export function createCircuitState(x = LATCH_POS.x, y = LATCH_POS.y) {
   return {
-    x: LATCH_POS.x,
-    y: LATCH_POS.y,
+    x,
+    y,
     radius: LATCH_POS.radius,
     activated: false,
     latchProgress: 0, // 0..1 charging progress while strip is inside 65-75
@@ -1373,14 +1373,22 @@ export function renderCircuitSystem(ctx, strip, circuit, beacon, time) {
     { x: circuit.x - 22, y: circuit.y },
   ];
 
-  const outputWire = [
-    { x: circuit.x + 20, y: circuit.y },
-    { x: 576, y: circuit.y },
-    { x: 576, y: 315 },
-    { x: 705, y: 315 },
-    { x: 705, y: beacon.y },
-    { x: beacon.x, y: beacon.y },
-  ];
+  const outputWire =
+    circuit.x < DOME_CENTER_X
+      ? [
+          { x: circuit.x + 20, y: circuit.y },
+          { x: 576, y: circuit.y },
+          { x: 576, y: 315 },
+          { x: 705, y: 315 },
+          { x: 705, y: beacon.y },
+          { x: beacon.x, y: beacon.y },
+        ]
+      : [
+          { x: circuit.x + 20, y: circuit.y },
+          { x: circuit.x + 54, y: circuit.y },
+          { x: circuit.x + 54, y: beacon.y },
+          { x: beacon.x, y: beacon.y },
+        ];
 
   const drawWire = (pts, strokeStyle, lineWidth, dashed = false) => {
     ctx.strokeStyle = strokeStyle;
