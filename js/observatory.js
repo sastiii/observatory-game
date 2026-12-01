@@ -770,6 +770,24 @@ export function renderObservatoryBackdrop(
   renderDecorativeTelescope(ctx);
 }
 
+export const HUD_RECTS = Object.freeze({
+  zoneBadge: { x: 24, y: LOGICAL_HEIGHT - 29, w: 156, h: 24 },
+  coolBtn: { x: 190, y: LOGICAL_HEIGHT - 30, w: 86, h: 26 },
+  heatBtn: { x: 282, y: LOGICAL_HEIGHT - 30, w: 86, h: 26 },
+  modePill: { x: 378, y: LOGICAL_HEIGHT - 30, w: 472, h: 26 },
+  tempPanel: { x: 860, y: LOGICAL_HEIGHT - 30, w: 396, h: 26 },
+  menuBtn: { x: 1168, y: 14, w: 86, h: 28 },
+});
+
+export function isPointInRect(px, py, rect) {
+  return (
+    px >= rect.x &&
+    px <= rect.x + rect.w &&
+    py >= rect.y &&
+    py <= rect.y + rect.h
+  );
+}
+
 /**
  * Creates the bimetallic strip temperature state on the observatory balcony.
  * @param {number} [x]
@@ -789,47 +807,32 @@ export function createBimetallicStrip(x = 450, y = 385, initialTemp = 35) {
 }
 
 /**
- * Renders an unobtrusive on-screen indicator showing whether the player is
- * moving their probe or adjusting the eclipse shadow, plus the current lighting zone.
+ * Computes the normalized bending percentage (0-100) from strip temperature.
+ * @param {number} temp
+ */
+export function getBendingLevel(temp) {
+  return Math.round(Math.max(0, Math.min(100, temp)));
+}
+
+/**
+ * Renders clickable Cool/Heat controls, the control-mode indicator pill,
+ * and the player's current lighting zone badge.
  */
 export function renderControlModeIndicator(
   ctx,
-  { isShadowMode, shiftHeld, playerZone }
+  {
+    isShadowMode,
+    shiftHeld,
+    playerZone,
+    heatingActive = false,
+    coolingActive = false,
+    hoveredControl = null,
+  }
 ) {
   ctx.save();
-
-  // Center bottom pill: Control Mode Indicator
-  const pillW = 510;
-  const pillH = 26;
-  const pillX = (LOGICAL_WIDTH - pillW) * 0.5;
-  const pillY = LOGICAL_HEIGHT - 30;
-
-  ctx.fillStyle = 'rgba(8, 12, 30, 0.90)';
-  ctx.strokeStyle = isShadowMode ? '#ffd666' : '#73c7ff';
-  ctx.lineWidth = 1.5;
-  roundRect(ctx, pillX, pillY, pillW, pillH, 13);
-  ctx.fill();
-  ctx.stroke();
-
-  // Status dot
-  ctx.fillStyle = isShadowMode ? '#ffd666' : '#8ef0ff';
-  ctx.beginPath();
-  ctx.arc(pillX + 16, pillY + pillH * 0.5, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '600 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = isShadowMode ? '#ffe79c' : '#d8f4ff';
 
-  const modeLabel = isShadowMode
-    ? shiftHeld
-      ? 'ADJUSTING SHADOW (Shift Held: A/D or ←/→ to Shift)'
-      : 'ADJUSTING SHADOW (A/D or ←/→ to Shift)  •  Tab / E: Move'
-    : 'MOVING PLAYER (WASD / Arrows)  •  Tab / E: Adjust Shadow';
-  ctx.fillText(modeLabel, LOGICAL_WIDTH * 0.5 + 8, pillY + pillH * 0.5 + 0.5);
-
-  // Bottom-left compact lighting zone badge (helps players see Sunlight vs Penumbra vs Umbra)
+  // 1. Bottom-left compact lighting zone badge
   if (playerZone) {
     const zoneColors = {
       [LightingZone.SUNLIGHT]: { border: '#ffd666', text: '#ffe8a3', dot: '#ffd666' },
@@ -837,30 +840,131 @@ export function renderControlModeIndicator(
       [LightingZone.UMBRA]: { border: '#7b5cd6', text: '#b5a2f2', dot: '#4d3696' },
     };
     const palette = zoneColors[playerZone] ?? zoneColors[LightingZone.SUNLIGHT];
-
-    const zW = 166;
-    const zH = 24;
-    const zX = 24;
-    const zY = LOGICAL_HEIGHT - 29;
+    const z = HUD_RECTS.zoneBadge;
 
     ctx.fillStyle = 'rgba(8, 12, 30, 0.88)';
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 1.25;
-    roundRect(ctx, zX, zY, zW, zH, 12);
+    roundRect(ctx, z.x, z.y, z.w, z.h, 12);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = palette.dot;
     ctx.beginPath();
-    ctx.arc(zX + 15, zY + zH * 0.5, 4, 0, Math.PI * 2);
+    ctx.arc(z.x + 14, z.y + z.h * 0.5, 4, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.textAlign = 'left';
     ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = palette.text;
-    ctx.fillText(`ZONE: ${playerZone}`, zX + 26, zY + zH * 0.5 + 0.5);
+    ctx.fillText(`ZONE: ${playerZone}`, z.x + 24, z.y + z.h * 0.5 + 0.5);
   }
 
+  // 2. Clickable Cool (C) and Heat (H) buttons
+  const drawActionButton = (rect, label, active, hovered, color, isHeat) => {
+    ctx.fillStyle = active
+      ? isHeat
+        ? 'rgba(72, 48, 18, 0.94)'
+        : 'rgba(22, 38, 78, 0.94)'
+      : hovered
+        ? 'rgba(22, 28, 60, 0.95)'
+        : 'rgba(8, 12, 30, 0.90)';
+    ctx.strokeStyle = active || hovered ? color : 'rgba(130, 152, 214, 0.45)';
+    ctx.lineWidth = active || hovered ? 1.6 : 1.25;
+    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 13);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small Canvas icon (sun circle for Heat, crescent/cool circle for Cool)
+    const iconX = rect.x + 15;
+    const iconY = rect.y + rect.h * 0.5;
+    if (isHeat) {
+      ctx.fillStyle = '#ffd666';
+      ctx.beginPath();
+      ctx.arc(iconX, iconY, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#82d4ff';
+      ctx.beginPath();
+      ctx.arc(iconX, iconY, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(8, 12, 30, 0.95)';
+      ctx.beginPath();
+      ctx.arc(iconX + 2.2, iconY - 1.2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.textAlign = 'left';
+    ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = active || hovered ? '#ffffff' : '#dce8ff';
+    ctx.fillText(label, rect.x + 25, iconY + 0.5);
+  };
+
+  drawActionButton(
+    HUD_RECTS.coolBtn,
+    'Cool (C)',
+    coolingActive,
+    hoveredControl === 'COOL',
+    '#73c7ff',
+    false
+  );
+  drawActionButton(
+    HUD_RECTS.heatBtn,
+    'Heat (H)',
+    heatingActive,
+    hoveredControl === 'HEAT',
+    '#ffd666',
+    true
+  );
+
+  // 3. Center bottom pill: clickable Control Mode Indicator
+  const pill = HUD_RECTS.modePill;
+  const modeHover = hoveredControl === 'MODE';
+
+  ctx.fillStyle = modeHover ? 'rgba(18, 24, 54, 0.95)' : 'rgba(8, 12, 30, 0.90)';
+  ctx.strokeStyle = isShadowMode ? '#ffd666' : '#73c7ff';
+  ctx.lineWidth = modeHover ? 2 : 1.5;
+  roundRect(ctx, pill.x, pill.y, pill.w, pill.h, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = isShadowMode ? '#ffd666' : '#8ef0ff';
+  ctx.beginPath();
+  ctx.arc(pill.x + 16, pill.y + pill.h * 0.5, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = isShadowMode ? '#ffe79c' : '#d8f4ff';
+
+  const modeLabel = isShadowMode
+    ? shiftHeld
+      ? 'ADJUSTING SHADOW (Shift: A/D or ←/→) • Click/Drag'
+      : 'ADJUSTING SHADOW (A/D or ←/→) • Tab/E or Click: Move'
+    : 'MOVING PLAYER (WASD/Arrows or Click) • Tab/E: Shadow';
+  ctx.fillText(modeLabel, pill.x + pill.w * 0.5 + 6, pill.y + pill.h * 0.5 + 0.5);
+
+  ctx.restore();
+}
+
+/**
+ * Renders the top-right clickable Menu button during active gameplay.
+ */
+export function renderMenuButton(ctx, isHovered = false) {
+  const r = HUD_RECTS.menuBtn;
+  ctx.save();
+  ctx.fillStyle = isHovered ? 'rgba(24, 34, 72, 0.95)' : 'rgba(10, 15, 36, 0.85)';
+  ctx.strokeStyle = isHovered ? '#9ed6ff' : 'rgba(130, 168, 224, 0.45)';
+  ctx.lineWidth = isHovered ? 1.6 : 1.2;
+  roundRect(ctx, r.x, r.y, r.w, r.h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = isHovered ? '#ffffff' : '#cfe2ff';
+  ctx.fillText('Esc: Menu', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
   ctx.restore();
 }
 
@@ -874,6 +978,8 @@ export function renderControlModeIndicator(
 export function renderBimetallicStrip(ctx, strip, time) {
   const ratio = Math.max(0, Math.min(1, strip.temp / strip.maxTemp));
   const bend = (ratio - 0.3) * 18; // Curves down slightly when cold, bends strongly up when hot
+  const bendLevel = getBendingLevel(strip.temp);
+  const displayTemp = Math.round(strip.temp);
 
   ctx.save();
   ctx.translate(strip.x, strip.y);
@@ -938,7 +1044,7 @@ export function renderBimetallicStrip(ctx, strip, time) {
   ctx.arc(tipX, tipY, 2.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // Compact status label beneath the strip pedestal
+  // Compact status label beneath the strip pedestal showing zone, temp, and bending level
   const rateHint =
     strip.zone === LightingZone.SUNLIGHT
       ? '▲▲'
@@ -949,28 +1055,30 @@ export function renderBimetallicStrip(ctx, strip, time) {
   ctx.font = '600 10px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle =
     strip.zone === LightingZone.SUNLIGHT
-      ? 'rgba(255, 224, 130, 0.90)'
+      ? 'rgba(255, 224, 130, 0.92)'
       : strip.zone === LightingZone.PENUMBRA
-        ? 'rgba(214, 190, 255, 0.90)'
-        : 'rgba(148, 196, 255, 0.90)';
-  ctx.fillText(`STRIP • ${strip.zone} ${rateHint}`, 0, 33);
+        ? 'rgba(214, 190, 255, 0.92)'
+        : 'rgba(148, 196, 255, 0.92)';
+  ctx.fillText(
+    `STRIP • ${strip.zone} ${rateHint} • ${displayTemp}° (BEND ${bendLevel}%)`,
+    0,
+    33
+  );
 
   ctx.restore();
 }
 
 /**
- * Displays the bimetallic strip temperature numerically and with a visual meter bar.
+ * Displays the bimetallic strip temperature and bending level numerically and with a visual meter bar.
  * @param {CanvasRenderingContext2D} ctx
  * @param {ReturnType<typeof createBimetallicStrip>} strip
  */
 export function renderTemperatureMeter(ctx, strip) {
   const ratio = Math.max(0, Math.min(1, strip.temp / strip.maxTemp));
   const displayTemp = Math.round(strip.temp);
+  const bendLevel = getBendingLevel(strip.temp);
 
-  const panelW = 326;
-  const panelH = 26;
-  const panelX = LOGICAL_WIDTH - 24 - panelW;
-  const panelY = LOGICAL_HEIGHT - 30;
+  const panel = HUD_RECTS.tempPanel;
 
   ctx.save();
 
@@ -983,21 +1091,26 @@ export function renderTemperatureMeter(ctx, strip) {
         ? '#b894ff'
         : '#73c7ff';
   ctx.lineWidth = 1.4;
-  roundRect(ctx, panelX, panelY, panelW, panelH, 13);
+  roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 13);
   ctx.fill();
   ctx.stroke();
 
-  // Label on left
+  // Numeric temperature on left
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#d4e2ff';
-  ctx.fillText('STRIP', panelX + 14, panelY + panelH * 0.5 + 0.5);
+  ctx.font = '700 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle =
+    ratio > 0.7 ? '#ffd666' : ratio < 0.3 ? '#98d8ff' : '#e6dcff';
+  ctx.fillText(
+    `TEMP ${displayTemp}/100`,
+    panel.x + 12,
+    panel.y + panel.h * 0.5 + 0.5
+  );
 
   // Visual meter track
-  const barX = panelX + 58;
-  const barY = panelY + 8;
-  const barW = 152;
+  const barX = panel.x + 108;
+  const barY = panel.y + 8;
+  const barW = 148;
   const barH = 10;
 
   ctx.fillStyle = 'rgba(22, 28, 58, 0.95)';
@@ -1021,7 +1134,7 @@ export function renderTemperatureMeter(ctx, strip) {
     ctx.fill();
   }
 
-  // Numeric readout + rate arrow on right
+  // Bending level + heating/cooling arrow on right
   const rateSymbol =
     strip.zone === LightingZone.SUNLIGHT
       ? '▲▲'
@@ -1030,13 +1143,12 @@ export function renderTemperatureMeter(ctx, strip) {
         : '▼';
 
   ctx.textAlign = 'right';
-  ctx.font = '700 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle =
-    ratio > 0.7 ? '#ffd666' : ratio < 0.3 ? '#98d8ff' : '#e6dcff';
+  ctx.font = '700 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#dce8ff';
   ctx.fillText(
-    `${displayTemp} / 100 ${rateSymbol}`,
-    panelX + panelW - 12,
-    panelY + panelH * 0.5 + 0.5
+    `BEND ${bendLevel}% ${rateSymbol}`,
+    panel.x + panel.w - 12,
+    panel.y + panel.h * 0.5 + 0.5
   );
 
   ctx.restore();

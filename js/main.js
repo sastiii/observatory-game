@@ -3,6 +3,8 @@ import {
   LOGICAL_WIDTH,
   LOGICAL_HEIGHT,
   LightingZone,
+  HUD_RECTS,
+  isPointInRect,
   createStarfield,
   createShadowState,
   createBimetallicStrip,
@@ -10,6 +12,7 @@ import {
   renderObservatoryBackdrop,
   renderBimetallicStrip,
   renderControlModeIndicator,
+  renderMenuButton,
   renderTemperatureMeter,
   renderScannerBeam,
   renderBeacon,
@@ -64,6 +67,9 @@ const keys = new Set();
 let totalTime = 0;
 let levelIndex = 0;
 let controlMode = 'MOVE'; // 'MOVE' | 'SHADOW'
+let activePointerAction = null; // 'HEAT' | 'COOL' | null
+let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | null
+let playerMoveTarget = null;
 
 const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
@@ -99,6 +105,24 @@ function updateStripTemperature(dt) {
   );
 }
 
+function stepShadowToward(goalX, stepAmount) {
+  const clampedGoal = Math.max(world.shadow.minX, Math.min(world.shadow.maxX, goalX));
+  const delta = clampedGoal - world.shadow.targetX;
+  if (Math.abs(delta) <= stepAmount) {
+    world.shadow.targetX = clampedGoal;
+  } else {
+    world.shadow.targetX += Math.sign(delta) * stepAmount;
+  }
+}
+
+function isHeatingActive() {
+  return keys.has('KeyH') || activePointerAction === 'HEAT';
+}
+
+function isCoolingActive() {
+  return keys.has('KeyC') || activePointerAction === 'COOL';
+}
+
 function loadLevel(index) {
   const cfg = LEVELS[index];
   world.player.x = cfg.playerStart.x;
@@ -114,6 +138,8 @@ function loadLevel(index) {
   world.strip.zone = getLightingZoneAt(world.strip.x, world.strip.y, world.shadow);
   world.strip.rate = STRIP_TEMP_RATES[world.strip.zone] ?? 0;
   controlMode = 'MOVE';
+  activePointerAction = null;
+  playerMoveTarget = null;
   world.beam.x = cfg.beam.x;
   world.beam.y = cfg.beam.y;
   world.beam.halfFov = cfg.beam.halfFov;
@@ -165,8 +191,8 @@ function renderHud(context) {
   context.fillStyle = 'rgba(145, 174, 216, 0.85)';
   context.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
   context.fillText(
-    `STATE: ${fsm.current}  |  Tab / E or Shift: Shadow  |  Esc: Menu`,
-    LOGICAL_WIDTH - 28,
+    `STATE: ${fsm.current}  |  H: Heat  |  C: Cool  |  Tab / E: Shadow`,
+    HUD_RECTS.menuBtn.x - 14,
     34
   );
   context.restore();
@@ -184,7 +210,7 @@ const fsm = new StateMachine(GameState.MENU, {
         eyebrow: 'Observatory Dome',
         title: 'Nocturne Meridian',
         subtitle: 'Navigate the dome floor, avoid the telescope sweep, reach the golden beacon.',
-        prompt: 'Press Enter or Space to Begin',
+        prompt: 'Press Enter, Space, or Click to Begin',
         accent: '#73c7ff',
       });
     },
@@ -205,7 +231,16 @@ const fsm = new StateMachine(GameState.MENU, {
       if (keys.has('ArrowUp') || keys.has('KeyW')) moveY -= 1;
       if (keys.has('ArrowDown') || keys.has('KeyS')) moveY += 1;
 
-      if (isShadowControlActive()) {
+      const heating = isHeatingActive();
+      const cooling = isCoolingActive();
+
+      if (heating && !cooling) {
+        stepShadowToward(900, world.shadow.speed * dt);
+        world.shadow.isAdjusting = true;
+      } else if (cooling && !heating) {
+        stepShadowToward(world.strip.x, world.shadow.speed * dt);
+        world.shadow.isAdjusting = true;
+      } else if (isShadowControlActive()) {
         if (moveX !== 0) {
           world.shadow.targetX = Math.max(
             world.shadow.minX,
@@ -221,9 +256,23 @@ const fsm = new StateMachine(GameState.MENU, {
       } else {
         world.shadow.isAdjusting = false;
         if (moveX !== 0 || moveY !== 0) {
+          playerMoveTarget = null;
           const len = Math.hypot(moveX, moveY);
           world.player.x += (moveX / len) * world.player.speed * dt;
           world.player.y += (moveY / len) * world.player.speed * dt;
+        } else if (playerMoveTarget) {
+          const dx = playerMoveTarget.x - world.player.x;
+          const dy = playerMoveTarget.y - world.player.y;
+          const dist = Math.hypot(dx, dy);
+          const step = world.player.speed * dt;
+          if (dist <= step) {
+            world.player.x = playerMoveTarget.x;
+            world.player.y = playerMoveTarget.y;
+            playerMoveTarget = null;
+          } else {
+            world.player.x += (dx / dist) * step;
+            world.player.y += (dy / dist) * step;
+          }
         }
 
         const margin = world.player.radius + 20;
@@ -272,17 +321,21 @@ const fsm = new StateMachine(GameState.MENU, {
         stars,
         totalTime,
         world.shadow,
-        shadowMode
+        shadowMode || isHeatingActive() || isCoolingActive()
       );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);
       renderHud(context);
+      renderMenuButton(context, hoveredControl === 'MENU');
       renderControlModeIndicator(context, {
         isShadowMode: shadowMode,
         shiftHeld: isShiftHeld(),
         playerZone,
+        heatingActive: isHeatingActive(),
+        coolingActive: isCoolingActive(),
+        hoveredControl,
       });
       renderTemperatureMeter(context, world.strip);
     },
@@ -299,9 +352,10 @@ const fsm = new StateMachine(GameState.MENU, {
         eyebrow: LEVELS[levelIndex].name,
         title: 'Sector Cleared',
         subtitle: 'Telemetry synchronized without triggering the dome optical sweep.',
-        prompt: 'Press Enter or Space for Next Sector',
+        prompt: 'Press Enter, Space, or Click for Next Sector',
         accent: '#ffd666',
       });
+      renderMenuButton(context, hoveredControl === 'MENU');
     },
   },
 
@@ -316,9 +370,10 @@ const fsm = new StateMachine(GameState.MENU, {
         eyebrow: 'Optical Intrusion Alert',
         title: 'Spotted by Scanner',
         subtitle: 'The observatory dome spotlight locked onto your trajectory.',
-        prompt: 'Press Enter or Space to Retry  |  Esc for Menu',
+        prompt: 'Press Enter, Space, or Click to Retry  |  Esc for Menu',
         accent: '#ff7084',
       });
+      renderMenuButton(context, hoveredControl === 'MENU');
     },
   },
 
@@ -329,9 +384,10 @@ const fsm = new StateMachine(GameState.MENU, {
         eyebrow: 'All Sectors Cleared',
         title: 'Dome Alignment Complete',
         subtitle: 'Every celestial beacon inside the observatory dome is online.',
-        prompt: 'Press Enter or Space to Play Again  |  Esc for Menu',
+        prompt: 'Press Enter, Space, or Click to Play Again  |  Esc for Menu',
         accent: '#7cf2c2',
       });
+      renderMenuButton(context, hoveredControl === 'MENU');
     },
   },
 });
@@ -356,6 +412,88 @@ function handleConfirmAction() {
   }
 }
 
+function getCanvasLogicalPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+    y: ((event.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
+  };
+}
+
+function getHoveredControlId(pt) {
+  if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
+    return 'MENU';
+  }
+  if (fsm.current !== GameState.PLAYING) {
+    return 'OVERLAY';
+  }
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) return 'COOL';
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) return 'HEAT';
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.modePill)) return 'MODE';
+  return null;
+}
+
+canvas.addEventListener('pointermove', (event) => {
+  const pt = getCanvasLogicalPoint(event);
+  hoveredControl = getHoveredControlId(pt);
+  canvas.style.cursor = hoveredControl ? 'pointer' : 'default';
+});
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  const pt = getCanvasLogicalPoint(event);
+
+  if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
+    fsm.transition(GameState.MENU);
+    return;
+  }
+
+  if (fsm.current !== GameState.PLAYING) {
+    handleConfirmAction();
+    return;
+  }
+
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) {
+    activePointerAction = 'COOL';
+    stepShadowToward(world.strip.x, 165);
+    return;
+  }
+
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) {
+    activePointerAction = 'HEAT';
+    stepShadowToward(900, 165);
+    return;
+  }
+
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.modePill)) {
+    controlMode = controlMode === 'MOVE' ? 'SHADOW' : 'MOVE';
+    playerMoveTarget = null;
+    return;
+  }
+
+  // Balcony click: slide shadow in Shadow mode, or walk player in Move mode
+  if (isShadowControlActive()) {
+    world.shadow.targetX = Math.max(
+      world.shadow.minX,
+      Math.min(world.shadow.maxX, pt.x)
+    );
+  } else {
+    const margin = world.player.radius + 20;
+    playerMoveTarget = {
+      x: Math.max(margin, Math.min(LOGICAL_WIDTH - margin, pt.x)),
+      y: Math.max(margin + 36, Math.min(LOGICAL_HEIGHT - margin, pt.y)),
+    };
+  }
+});
+
+window.addEventListener('pointerup', () => {
+  activePointerAction = null;
+});
+
+window.addEventListener('pointercancel', () => {
+  activePointerAction = null;
+});
+
 window.addEventListener('keydown', (event) => {
   if (
     ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(
@@ -369,12 +507,23 @@ window.addEventListener('keydown', (event) => {
 
   if (event.repeat) return;
 
-  if (
-    (event.code === 'Tab' || event.code === 'KeyE') &&
-    fsm.current === GameState.PLAYING
-  ) {
-    controlMode = controlMode === 'MOVE' ? 'SHADOW' : 'MOVE';
-  } else if (event.code === 'Enter' || event.code === 'Space') {
+  if (fsm.current === GameState.PLAYING) {
+    if (event.code === 'Tab' || event.code === 'KeyE') {
+      controlMode = controlMode === 'MOVE' ? 'SHADOW' : 'MOVE';
+      playerMoveTarget = null;
+      return;
+    }
+    if (event.code === 'KeyH') {
+      stepShadowToward(900, 165);
+      return;
+    }
+    if (event.code === 'KeyC') {
+      stepShadowToward(world.strip.x, 165);
+      return;
+    }
+  }
+
+  if (event.code === 'Enter' || event.code === 'Space') {
     handleConfirmAction();
   } else if (event.code === 'Escape' && fsm.current !== GameState.MENU) {
     fsm.transition(GameState.MENU);
@@ -387,6 +536,7 @@ window.addEventListener('keyup', (event) => {
 
 window.addEventListener('blur', () => {
   keys.clear();
+  activePointerAction = null;
 });
 
 window.addEventListener('resize', configureCanvasScale);
