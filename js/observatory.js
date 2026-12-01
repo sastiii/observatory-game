@@ -2317,16 +2317,29 @@ export function renderOverlayCard(
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
   const hasExtras = Boolean((stats && stats.length) || (buttons && buttons.length));
-  const cardW = 620;
+  const cardW = 660;
   const cardH = hasExtras ? 306 : 264;
   const cardX = (LOGICAL_WIDTH - cardW) * 0.5;
   const cardY = (LOGICAL_HEIGHT - cardH) * 0.5;
 
-  ctx.fillStyle = 'rgba(12, 16, 40, 0.94)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 28;
+  ctx.fillStyle = 'rgba(12, 16, 40, 0.95)';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1.75;
   roundRect(ctx, cardX, cardY, cardW, cardH, 14);
   ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Subtle decorative eclipse emblem flanking the eyebrow label
+  ctx.strokeStyle = 'rgba(255, 214, 102, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cardX + 48, cardY + 42);
+  ctx.lineTo(LOGICAL_WIDTH * 0.5 - 110, cardY + 42);
+  ctx.moveTo(LOGICAL_WIDTH * 0.5 + 110, cardY + 42);
+  ctx.lineTo(cardX + cardW - 48, cardY + 42);
   ctx.stroke();
 
   ctx.textAlign = 'center';

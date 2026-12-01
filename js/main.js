@@ -445,6 +445,11 @@ const fsm = new StateMachine(GameState.MENU, {
           eyebrow: 'Observatory Dome',
           title: 'Nocturne Meridian',
           subtitle: 'Balance eclipse shadows, latch the 65–75 circuit, avoid sentry & scanner.',
+          stats: [
+            'Move: WASD / Click',
+            'Heat: H  •  Cool: C',
+            'Shadow: Tab/E  •  Latch: F',
+          ],
           buttons: [
             { id: 'START', label: 'Start Game (Enter)', accent: '#7cf2c2' },
             { id: 'TUTORIAL', label: 'Tutorial (T)', accent: '#ffd666' },
