@@ -1,6 +1,35 @@
 let audioCtx = null;
 let lastWarningAt = 0;
 let lastThermalAt = 0;
+let muted = loadSavedMuteState();
+
+function loadSavedMuteState() {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem('observatory_muted') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function isMuted() {
+  return muted;
+}
+
+export function setMuted(value) {
+  muted = Boolean(value);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('observatory_muted', muted ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+  return muted;
+}
+
+export function toggleMute() {
+  return setMuted(!muted);
+}
 
 function getAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -20,6 +49,7 @@ function getAudioContext() {
 }
 
 function playTone(freq, duration, { type = 'sine', volume = 0.08, delay = 0, endFreq = null } = {}) {
+  if (muted) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 

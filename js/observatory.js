@@ -869,6 +869,7 @@ export const HUD_RECTS = Object.freeze({
   heatBtn: { x: 282, y: LOGICAL_HEIGHT - 30, w: 86, h: 26 },
   modePill: { x: 378, y: LOGICAL_HEIGHT - 30, w: 472, h: 26 },
   tempPanel: { x: 860, y: LOGICAL_HEIGHT - 30, w: 396, h: 26 },
+  muteBtn: { x: 966, y: 14, w: 94, h: 28 },
   restartBtn: { x: 1068, y: 14, w: 92, h: 28 },
   menuBtn: { x: 1168, y: 14, w: 86, h: 28 },
 });
@@ -1141,6 +1142,35 @@ export function renderMenuButton(ctx, isHovered = false, showRestart = false, re
 
   ctx.fillStyle = isHovered ? '#ffffff' : '#cfe2ff';
   ctx.fillText('Esc: Menu', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+  ctx.restore();
+}
+
+/**
+ * Renders the top-right clickable Sound Mute/Unmute toggle button.
+ */
+export function renderMuteButton(ctx, muted = false, isHovered = false) {
+  const r = HUD_RECTS.muteBtn;
+  ctx.save();
+  ctx.fillStyle = isHovered
+    ? 'rgba(28, 38, 78, 0.95)'
+    : muted
+      ? 'rgba(38, 18, 28, 0.88)'
+      : 'rgba(10, 15, 36, 0.85)';
+  ctx.strokeStyle = isHovered
+    ? '#ffffff'
+    : muted
+      ? '#ff8598'
+      : 'rgba(124, 242, 194, 0.55)';
+  ctx.lineWidth = isHovered ? 1.6 : 1.2;
+  roundRect(ctx, r.x, r.y, r.w, r.h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = muted ? '#ffb4c0' : '#b8f7de';
+  ctx.fillText(muted ? 'Muted (M)' : 'Sound (M)', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
   ctx.restore();
 }
 

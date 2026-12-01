@@ -1,5 +1,7 @@
 import { GameState, StateMachine } from './state.js';
 import {
+  isMuted,
+  toggleMute,
   playCircuitActivatedSound,
   playCircuitLockedSound,
   playActionTickSound,
@@ -37,6 +39,7 @@ import {
   renderWarningBanner,
   renderControlModeIndicator,
   renderMenuButton,
+  renderMuteButton,
   renderTemperatureMeter,
   renderScannerBeam,
   renderBeacon,
@@ -415,10 +418,10 @@ function renderHud(context) {
 
   context.textAlign = 'right';
   context.fillStyle = 'rgba(145, 174, 216, 0.85)';
-  context.font = '500 12.5px "Inter", "Segoe UI", system-ui, sans-serif';
+  context.font = '500 12px "Inter", "Segoe UI", system-ui, sans-serif';
   context.fillText(
     `H: Heat  |  C: Cool  |  F: Latch  |  Tab / E: Shadow`,
-    HUD_RECTS.restartBtn.x - 14,
+    HUD_RECTS.muteBtn.x - 14,
     30
   );
   context.restore();
@@ -450,6 +453,7 @@ const fsm = new StateMachine(GameState.MENU, {
           accent: '#73c7ff',
         });
       }
+      renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
     },
   },
 
@@ -635,6 +639,7 @@ const fsm = new StateMachine(GameState.MENU, {
         true,
         hoveredControl === 'RESTART'
       );
+      renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
       renderScoreBadge(context, totalScore);
       renderCountdownTimer(context, world.timeRemaining, totalTime);
       renderNoiseMeter(context, world.noise, totalTime);
@@ -697,6 +702,7 @@ const fsm = new StateMachine(GameState.MENU, {
         accent: '#ffd666',
       });
       renderMenuButton(context, hoveredControl === 'MENU');
+      renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
     },
   },
 
@@ -754,6 +760,7 @@ const fsm = new StateMachine(GameState.MENU, {
         accent: '#ff7084',
       });
       renderMenuButton(context, hoveredControl === 'MENU');
+      renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
     },
   },
 
@@ -782,6 +789,7 @@ const fsm = new StateMachine(GameState.MENU, {
         accent: '#7cf2c2',
       });
       renderMenuButton(context, hoveredControl === 'MENU');
+      renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
     },
   },
 });
@@ -819,6 +827,9 @@ function isPointNearLatch(pt) {
 }
 
 function getHoveredControlId(pt) {
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.muteBtn)) {
+    return 'MUTE';
+  }
   if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
     return 'MENU';
   }
@@ -874,6 +885,11 @@ canvas.addEventListener('pointermove', (event) => {
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   const pt = getCanvasLogicalPoint(event);
+
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.muteBtn)) {
+    toggleMute();
+    return;
+  }
 
   if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
     fsm.transition(GameState.MENU);
@@ -1012,6 +1028,11 @@ window.addEventListener('keydown', (event) => {
   keys.add(event.code);
 
   if (event.repeat) return;
+
+  if (event.code === 'KeyM') {
+    toggleMute();
+    return;
+  }
 
   if (fsm.current === GameState.PLAYING) {
     if (event.code === 'Tab' || event.code === 'KeyE') {
