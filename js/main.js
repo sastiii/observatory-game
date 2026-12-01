@@ -15,11 +15,13 @@ import {
   createShadowState,
   createBimetallicStrip,
   createCircuitState,
+  createSentryState,
   isStripInTargetRange,
   getLightingZoneAt,
   renderObservatoryBackdrop,
   renderCircuitSystem,
   renderBimetallicStrip,
+  renderSentry,
   renderControlModeIndicator,
   renderMenuButton,
   renderTemperatureMeter,
@@ -41,6 +43,17 @@ const LEVELS = [
     playerStart: { x: 220, y: 540 },
     beacon: { x: 1050, y: 195, radius: 18 },
     shadowStartX: 870,
+    sentry: {
+      waypoints: [
+        { x: 820, y: 155 },
+        { x: 935, y: 155 },
+        { x: 935, y: 300 },
+        { x: 820, y: 300 },
+      ],
+      speed: 95,
+      detectRadius: 74,
+      warningRadius: 145,
+    },
     beam: {
       x: 640,
       y: 375,
@@ -56,6 +69,17 @@ const LEVELS = [
     playerStart: { x: 200, y: 190 },
     beacon: { x: 1070, y: 525, radius: 18 },
     shadowStartX: 870,
+    sentry: {
+      waypoints: [
+        { x: 810, y: 445 },
+        { x: 945, y: 445 },
+        { x: 945, y: 590 },
+        { x: 810, y: 590 },
+      ],
+      speed: 108,
+      detectRadius: 74,
+      warningRadius: 145,
+    },
     beam: {
       x: 640,
       y: 375,
@@ -77,8 +101,9 @@ let totalTime = 0;
 let levelIndex = 0;
 let controlMode = 'MOVE'; // 'MOVE' | 'SHADOW'
 let activePointerAction = null; // 'HEAT' | 'COOL' | null
-let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | null
+let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | 'LATCH' | null
 let playerMoveTarget = null;
+let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE'
 
 const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
@@ -86,6 +111,7 @@ const world = {
   shadow: createShadowState(870),
   strip: createBimetallicStrip(450, 385, 35),
   circuit: createCircuitState(),
+  sentry: createSentryState(LEVELS[0].sentry),
   beam: {
     x: 640,
     y: 375,
@@ -172,6 +198,36 @@ function updateCircuitLatch(dt) {
   }
 }
 
+function updateSentryPatrol(dt) {
+  const s = world.sentry;
+  const target = s.waypoints[s.waypointIndex];
+  const dx = target.x - s.x;
+  const dy = target.y - s.y;
+  const dist = Math.hypot(dx, dy);
+  const step = s.speed * dt;
+
+  if (dist > 0.001) {
+    s.angle = Math.atan2(dy, dx);
+  }
+
+  if (dist <= step) {
+    s.x = target.x;
+    s.y = target.y;
+    s.waypointIndex = (s.waypointIndex + 1) % s.waypoints.length;
+  } else {
+    s.x += (dx / dist) * step;
+    s.y += (dy / dist) * step;
+  }
+}
+
+function isPlayerInsideSentryRange() {
+  const dist = Math.hypot(
+    world.player.x - world.sentry.x,
+    world.player.y - world.sentry.y
+  );
+  return dist <= world.sentry.detectRadius + world.player.radius * 0.45;
+}
+
 function loadLevel(index) {
   const cfg = LEVELS[index];
   world.player.x = cfg.playerStart.x;
@@ -187,6 +243,8 @@ function loadLevel(index) {
   world.strip.zone = getLightingZoneAt(world.strip.x, world.strip.y, world.shadow);
   world.strip.rate = STRIP_TEMP_RATES[world.strip.zone] ?? 0;
   world.circuit = createCircuitState();
+  world.sentry = createSentryState(cfg.sentry);
+  caughtReason = 'SCANNER';
   controlMode = 'MOVE';
   activePointerAction = null;
   playerMoveTarget = null;
@@ -352,12 +410,22 @@ const fsm = new StateMachine(GameState.MENU, {
 
       updateStripTemperature(dt);
       updateCircuitLatch(dt);
+      updateSentryPatrol(dt);
 
       const cfg = LEVELS[levelIndex].beam;
       world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
 
       if (isPlayerInsideBeam()) {
         world.beam.alert = true;
+        caughtReason = 'SCANNER';
+        playCaughtSound();
+        fsm.transition(GameState.CAUGHT);
+        return;
+      }
+
+      if (isPlayerInsideSentryRange()) {
+        world.sentry.alert = true;
+        caughtReason = 'SENTRY';
         playCaughtSound();
         fsm.transition(GameState.CAUGHT);
         return;
@@ -396,6 +464,7 @@ const fsm = new StateMachine(GameState.MENU, {
       );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
+      renderSentry(context, world.sentry, totalTime);
       renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       renderHud(context);
@@ -424,6 +493,7 @@ const fsm = new StateMachine(GameState.MENU, {
       );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
+      renderSentry(context, world.sentry, totalTime);
       renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       renderOverlayCard(context, {
@@ -449,12 +519,29 @@ const fsm = new StateMachine(GameState.MENU, {
       );
       renderBimetallicStrip(context, world.strip, totalTime);
       renderScannerBeam(context, world.beam);
+      renderSentry(context, world.sentry, totalTime);
       renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
+      const caughtCopy =
+        caughtReason === 'SENTRY'
+          ? {
+              eyebrow: 'Sentry Perimeter Breach',
+              title: 'Detected by Sentry',
+              subtitle: 'You entered the patrolling observatory sentry detection zone.',
+            }
+          : caughtReason === 'NOISE'
+            ? {
+                eyebrow: 'Acoustic Alert Triggered',
+                title: 'Heard by Sentry',
+                subtitle: 'Excessive Heat/Cool noise reached 100 and drew the sentry.',
+              }
+            : {
+                eyebrow: 'Optical Intrusion Alert',
+                title: 'Spotted by Scanner',
+                subtitle: 'The observatory dome spotlight locked onto your trajectory.',
+              };
       renderOverlayCard(context, {
-        eyebrow: 'Optical Intrusion Alert',
-        title: 'Spotted by Scanner',
-        subtitle: 'The observatory dome spotlight locked onto your trajectory.',
+        ...caughtCopy,
         prompt: 'Press Enter, Space, or Click to Retry  |  Esc for Menu',
         accent: '#ff7084',
       });

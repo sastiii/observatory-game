@@ -1600,6 +1600,116 @@ export function renderBeacon(ctx, beacon, time, unlocked = true) {
   ctx.restore();
 }
 
+export function createSentryState({
+  waypoints = [
+    { x: 820, y: 155 },
+    { x: 935, y: 155 },
+    { x: 935, y: 300 },
+    { x: 820, y: 300 },
+  ],
+  speed = 95,
+  detectRadius = 74,
+  warningRadius = 145,
+} = {}) {
+  const start = waypoints[0];
+  return {
+    x: start.x,
+    y: start.y,
+    waypoints,
+    waypointIndex: 1 % waypoints.length,
+    angle: 0,
+    speed,
+    detectRadius,
+    warningRadius,
+    alert: false,
+    approaching: false,
+  };
+}
+
+/**
+ * Draws the patrolling sentry, its fixed patrol route, and its detection radius ring.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {ReturnType<typeof createSentryState>} sentry
+ * @param {number} time
+ */
+export function renderSentry(ctx, sentry, time) {
+  ctx.save();
+
+  // Fixed patrol route loop
+  if (sentry.waypoints.length > 1) {
+    ctx.strokeStyle = 'rgba(255, 112, 144, 0.20)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(sentry.waypoints[0].x, sentry.waypoints[0].y);
+    for (let i = 1; i < sentry.waypoints.length; i += 1) {
+      ctx.lineTo(sentry.waypoints[i].x, sentry.waypoints[i].y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Acoustic/proximity detection zone ring
+  const pulse = 1 + 0.03 * Math.sin(time * 5);
+  const detectFill = sentry.alert
+    ? 'rgba(255, 72, 98, 0.28)'
+    : sentry.approaching
+      ? 'rgba(255, 180, 72, 0.18)'
+      : 'rgba(255, 96, 128, 0.12)';
+  const detectStroke = sentry.alert
+    ? '#ff5a76'
+    : sentry.approaching
+      ? 'rgba(255, 196, 84, 0.78)'
+      : 'rgba(255, 112, 144, 0.52)';
+
+  ctx.fillStyle = detectFill;
+  ctx.strokeStyle = detectStroke;
+  ctx.lineWidth = sentry.alert || sentry.approaching ? 2 : 1.5;
+  ctx.beginPath();
+  ctx.arc(sentry.x, sentry.y, sentry.detectRadius * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Sentry armored body rotated along patrol heading
+  ctx.save();
+  ctx.translate(sentry.x, sentry.y);
+  ctx.rotate(sentry.angle);
+
+  // Chassis base
+  ctx.fillStyle = '#1b1d3f';
+  ctx.strokeStyle = sentry.alert ? '#ff7084' : '#e07a9c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Acoustic sensor fins
+  ctx.fillStyle = '#c45b82';
+  ctx.fillRect(-5, -17, 10, 4);
+  ctx.fillRect(-5, 13, 10, 4);
+
+  // Forward scanner visor
+  ctx.fillStyle = sentry.alert ? '#ff4d6d' : '#ff9eb5';
+  ctx.beginPath();
+  ctx.arc(6, 0, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Label beneath sentry
+  ctx.textAlign = 'center';
+  ctx.font = '600 10px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = sentry.alert
+    ? '#ff8598'
+    : sentry.approaching
+      ? '#ffd666'
+      : 'rgba(255, 174, 196, 0.88)';
+  ctx.fillText('SENTRY', sentry.x, sentry.y + 26);
+
+  ctx.restore();
+}
+
 /**
  * Draws the player probe inside the dome.
  * @param {CanvasRenderingContext2D} ctx
