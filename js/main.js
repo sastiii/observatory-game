@@ -12,6 +12,7 @@ import {
   LightingZone,
   HUD_RECTS,
   isPointInRect,
+  getOverlayButtonRects,
   createStarfield,
   createShadowState,
   createBimetallicStrip,
@@ -25,6 +26,7 @@ import {
   renderBimetallicStrip,
   renderSentry,
   renderNoiseMeter,
+  renderCountdownTimer,
   renderWarningBanner,
   renderControlModeIndicator,
   renderMenuButton,
@@ -34,6 +36,8 @@ import {
   renderPlayer,
   renderOverlayCard,
 } from './observatory.js';
+
+const LEVEL_DURATION_SECONDS = 90;
 
 const STRIP_TEMP_RATES = Object.freeze({
   [LightingZone.SUNLIGHT]: 12,
@@ -105,9 +109,9 @@ let totalTime = 0;
 let levelIndex = 0;
 let controlMode = 'MOVE'; // 'MOVE' | 'SHADOW'
 let activePointerAction = null; // 'HEAT' | 'COOL' | null
-let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | 'LATCH' | null
+let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | 'RESTART' | 'LATCH' | overlay btn id | null
 let playerMoveTarget = null;
-let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE'
+let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE' | 'TIMEOUT'
 
 const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
@@ -117,6 +121,7 @@ const world = {
   circuit: createCircuitState(),
   sentry: createSentryState(LEVELS[0].sentry),
   noise: createNoiseState(),
+  timeRemaining: LEVEL_DURATION_SECONDS,
   beam: {
     x: 640,
     y: 375,
@@ -277,16 +282,26 @@ function loadLevel(index) {
   world.circuit = createCircuitState();
   world.sentry = createSentryState(cfg.sentry);
   world.noise = createNoiseState();
+  world.timeRemaining = LEVEL_DURATION_SECONDS;
   caughtReason = 'SCANNER';
   controlMode = 'MOVE';
   activePointerAction = null;
   playerMoveTarget = null;
+  keys.clear();
   world.beam.x = cfg.beam.x;
   world.beam.y = cfg.beam.y;
   world.beam.halfFov = cfg.beam.halfFov;
   world.beam.range = cfg.beam.range;
   world.beam.angle = cfg.beam.baseAngle;
   world.beam.alert = false;
+}
+
+function restartCurrentLevel() {
+  if (fsm.current === GameState.PLAYING) {
+    loadLevel(levelIndex);
+  } else {
+    fsm.transition(GameState.PLAYING);
+  }
 }
 
 function configureCanvasScale() {
@@ -340,11 +355,11 @@ function renderHud(context) {
 
   context.textAlign = 'right';
   context.fillStyle = 'rgba(145, 174, 216, 0.85)';
-  context.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+  context.font = '500 12.5px "Inter", "Segoe UI", system-ui, sans-serif';
   context.fillText(
-    `STATE: ${fsm.current}  |  H: Heat  |  C: Cool  |  F: Latch  |  Tab / E: Shadow`,
-    HUD_RECTS.menuBtn.x - 14,
-    34
+    `H: Heat  |  C: Cool  |  F: Latch  |  Tab / E: Shadow`,
+    HUD_RECTS.restartBtn.x - 14,
+    30
   );
   context.restore();
 }
@@ -457,6 +472,14 @@ const fsm = new StateMachine(GameState.MENU, {
         playerMoving,
       });
 
+      world.timeRemaining = Math.max(0, world.timeRemaining - dt);
+      if (world.timeRemaining <= 0) {
+        caughtReason = 'TIMEOUT';
+        playCaughtSound();
+        fsm.transition(GameState.CAUGHT);
+        return;
+      }
+
       const cfg = LEVELS[levelIndex].beam;
       world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
 
@@ -525,7 +548,13 @@ const fsm = new StateMachine(GameState.MENU, {
       renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       renderHud(context);
-      renderMenuButton(context, hoveredControl === 'MENU');
+      renderMenuButton(
+        context,
+        hoveredControl === 'MENU',
+        true,
+        hoveredControl === 'RESTART'
+      );
+      renderCountdownTimer(context, world.timeRemaining, totalTime);
       renderNoiseMeter(context, world.noise, totalTime);
       renderWarningBanner(
         context,
@@ -589,26 +618,41 @@ const fsm = new StateMachine(GameState.MENU, {
       renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
       const caughtCopy =
-        caughtReason === 'SENTRY'
+        caughtReason === 'TIMEOUT'
           ? {
-              eyebrow: 'Sentry Perimeter Breach',
-              title: 'Detected by Sentry',
-              subtitle: 'You entered the patrolling observatory sentry detection zone.',
+              eyebrow: 'Game Over — Time Expired',
+              title: 'Eclipse Window Closed',
+              subtitle: 'The 90-second eclipse countdown ran out before beacon lock.',
             }
-          : caughtReason === 'NOISE'
+          : caughtReason === 'SENTRY'
             ? {
-                eyebrow: 'Acoustic Alert Triggered',
-                title: 'Heard by Sentry',
-                subtitle: 'Excessive Heat/Cool noise reached 100 and drew the sentry.',
+                eyebrow: 'Game Over — Sentry Perimeter',
+                title: 'Detected by Sentry',
+                subtitle: 'You entered the patrolling observatory sentry detection zone.',
               }
-            : {
-                eyebrow: 'Optical Intrusion Alert',
-                title: 'Spotted by Scanner',
-                subtitle: 'The observatory dome spotlight locked onto your trajectory.',
-              };
+            : caughtReason === 'NOISE'
+              ? {
+                  eyebrow: 'Game Over — Acoustic Alert',
+                  title: 'Heard by Sentry',
+                  subtitle: 'Excessive Heat/Cool noise reached 100 and drew the sentry.',
+                }
+              : {
+                  eyebrow: 'Game Over — Optical Intrusion',
+                  title: 'Spotted by Scanner',
+                  subtitle: 'The observatory dome spotlight locked onto your trajectory.',
+                };
       renderOverlayCard(context, {
         ...caughtCopy,
-        prompt: 'Press Enter, Space, or Click to Retry  |  Esc for Menu',
+        stats: [
+          `Time Left: ${Math.ceil(world.timeRemaining)}s`,
+          `Noise: ${Math.round(world.noise.level)}/100`,
+          `Strip: ${Math.round(world.strip.temp)}°`,
+        ],
+        buttons: [
+          { id: 'RETRY', label: 'Restart Level (R)', accent: '#ff7084' },
+          { id: 'MENU', label: 'Main Menu (Esc)', accent: '#73c7ff' },
+        ],
+        hoveredButtonId: hoveredControl,
         accent: '#ff7084',
       });
       renderMenuButton(context, hoveredControl === 'MENU');
@@ -666,9 +710,16 @@ function getHoveredControlId(pt) {
   if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
     return 'MENU';
   }
+  if (fsm.current === GameState.CAUGHT) {
+    const [retryRect, menuRect] = getOverlayButtonRects(2, 306);
+    if (isPointInRect(pt.x, pt.y, retryRect)) return 'RETRY';
+    if (isPointInRect(pt.x, pt.y, menuRect)) return 'MENU';
+    return 'OVERLAY';
+  }
   if (fsm.current !== GameState.PLAYING) {
     return 'OVERLAY';
   }
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.restartBtn)) return 'RESTART';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) return 'COOL';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) return 'HEAT';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.modePill)) return 'MODE';
@@ -691,8 +742,25 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
 
+  if (fsm.current === GameState.CAUGHT) {
+    const [retryRect, menuRect] = getOverlayButtonRects(2, 306);
+    if (isPointInRect(pt.x, pt.y, menuRect)) {
+      fsm.transition(GameState.MENU);
+    } else if (isPointInRect(pt.x, pt.y, retryRect)) {
+      restartCurrentLevel();
+    } else {
+      restartCurrentLevel();
+    }
+    return;
+  }
+
   if (fsm.current !== GameState.PLAYING) {
     handleConfirmAction();
+    return;
+  }
+
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.restartBtn)) {
+    restartCurrentLevel();
     return;
   }
 
@@ -781,6 +849,16 @@ window.addEventListener('keydown', (event) => {
       tryManualLatch();
       return;
     }
+    if (event.code === 'KeyR') {
+      restartCurrentLevel();
+      return;
+    }
+  } else if (
+    event.code === 'KeyR' &&
+    (fsm.current === GameState.CAUGHT || fsm.current === GameState.LEVEL_COMPLETE)
+  ) {
+    restartCurrentLevel();
+    return;
   }
 
   if (event.code === 'Enter' || event.code === 'Space') {

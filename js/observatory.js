@@ -776,6 +776,7 @@ export const HUD_RECTS = Object.freeze({
   heatBtn: { x: 282, y: LOGICAL_HEIGHT - 30, w: 86, h: 26 },
   modePill: { x: 378, y: LOGICAL_HEIGHT - 30, w: 472, h: 26 },
   tempPanel: { x: 860, y: LOGICAL_HEIGHT - 30, w: 396, h: 26 },
+  restartBtn: { x: 1068, y: 14, w: 92, h: 28 },
   menuBtn: { x: 1168, y: 14, w: 86, h: 28 },
 });
 
@@ -976,11 +977,28 @@ export function renderControlModeIndicator(
 }
 
 /**
- * Renders the top-right clickable Menu button during active gameplay.
+ * Renders the top-right clickable Menu and Restart buttons.
  */
-export function renderMenuButton(ctx, isHovered = false) {
-  const r = HUD_RECTS.menuBtn;
+export function renderMenuButton(ctx, isHovered = false, showRestart = false, restartHovered = false) {
   ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+
+  if (showRestart) {
+    const rr = HUD_RECTS.restartBtn;
+    ctx.fillStyle = restartHovered ? 'rgba(28, 38, 78, 0.95)' : 'rgba(10, 15, 36, 0.85)';
+    ctx.strokeStyle = restartHovered ? '#ffd666' : 'rgba(255, 214, 102, 0.45)';
+    ctx.lineWidth = restartHovered ? 1.6 : 1.2;
+    roundRect(ctx, rr.x, rr.y, rr.w, rr.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = restartHovered ? '#ffffff' : '#ffe8a3';
+    ctx.fillText('Restart (R)', rr.x + rr.w * 0.5, rr.y + rr.h * 0.5 + 0.5);
+  }
+
+  const r = HUD_RECTS.menuBtn;
   ctx.fillStyle = isHovered ? 'rgba(24, 34, 72, 0.95)' : 'rgba(10, 15, 36, 0.85)';
   ctx.strokeStyle = isHovered ? '#9ed6ff' : 'rgba(130, 168, 224, 0.45)';
   ctx.lineWidth = isHovered ? 1.6 : 1.2;
@@ -988,11 +1006,54 @@ export function renderMenuButton(ctx, isHovered = false) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = isHovered ? '#ffffff' : '#cfe2ff';
   ctx.fillText('Esc: Menu', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+  ctx.restore();
+}
+
+/**
+ * Renders the 90-second countdown timer pill beside the noise meter.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} timeRemaining
+ * @param {number} time
+ */
+export function renderCountdownTimer(ctx, timeRemaining, time = 0) {
+  const clamped = Math.max(0, timeRemaining);
+  const secs = Math.ceil(clamped);
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  const formatted = `${mins}:${String(rem).padStart(2, '0')}`;
+
+  const isCritical = clamped <= 10;
+  const isLow = clamped <= 25;
+
+  const w = 110;
+  const h = 24;
+  const x = LOGICAL_WIDTH - 26 - 250 - 10 - w;
+  const y = 48;
+
+  ctx.save();
+  const pulse = isCritical ? 0.65 + 0.35 * Math.sin(time * 10) : 1;
+  ctx.fillStyle = isCritical
+    ? 'rgba(42, 14, 24, 0.92)'
+    : isLow
+      ? 'rgba(38, 28, 12, 0.90)'
+      : 'rgba(8, 12, 30, 0.88)';
+  ctx.strokeStyle = isCritical
+    ? `rgba(255, 96, 120, ${pulse.toFixed(3)})`
+    : isLow
+      ? '#ffd666'
+      : 'rgba(130, 168, 224, 0.45)';
+  ctx.lineWidth = isCritical || isLow ? 1.6 : 1.25;
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = isCritical ? '#ff94a8' : isLow ? '#ffe494' : '#dce8ff';
+  ctx.fillText(`TIME ${formatted}`, x + w * 0.5, y + h * 0.5 + 0.5);
   ctx.restore();
 }
 
@@ -1901,16 +1962,50 @@ export function renderPlayer(ctx, player) {
 /**
  * Draws a centered modal panel for MENU, LEVEL_COMPLETE, CAUGHT, and VICTORY states.
  */
+/**
+ * Computes clickable button rects centered inside an overlay card.
+ * @param {number} count
+ * @param {number} [cardH]
+ */
+export function getOverlayButtonRects(count, cardH = 306) {
+  const cardY = (LOGICAL_HEIGHT - cardH) * 0.5;
+  const btnW = count >= 3 ? 170 : 206;
+  const btnH = 36;
+  const gap = 16;
+  const totalW = count * btnW + (count - 1) * gap;
+  const startX = (LOGICAL_WIDTH - totalW) * 0.5;
+  const y = cardY + cardH - 56;
+  const rects = [];
+  for (let i = 0; i < count; i += 1) {
+    rects.push({ x: startX + i * (btnW + gap), y, w: btnW, h: btnH });
+  }
+  return rects;
+}
+
+/**
+ * Draws a centered modal panel for MENU, LEVEL_COMPLETE, CAUGHT, and VICTORY states,
+ * with optional stat chips and clickable action buttons.
+ */
 export function renderOverlayCard(
   ctx,
-  { eyebrow, title, subtitle, prompt, accent = '#73c7ff' }
+  {
+    eyebrow,
+    title,
+    subtitle,
+    prompt,
+    accent = '#73c7ff',
+    stats = null,
+    buttons = null,
+    hoveredButtonId = null,
+  }
 ) {
   ctx.save();
   ctx.fillStyle = 'rgba(4, 6, 18, 0.72)';
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  const cardW = 580;
-  const cardH = 264;
+  const hasExtras = Boolean((stats && stats.length) || (buttons && buttons.length));
+  const cardW = 620;
+  const cardH = hasExtras ? 306 : 264;
   const cardX = (LOGICAL_WIDTH - cardW) * 0.5;
   const cardY = (LOGICAL_HEIGHT - cardH) * 0.5;
 
@@ -1925,19 +2020,56 @@ export function renderOverlayCard(
 
   ctx.fillStyle = accent;
   ctx.font = '600 13px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(eyebrow.toUpperCase(), LOGICAL_WIDTH * 0.5, cardY + 52);
+  ctx.fillText(eyebrow.toUpperCase(), LOGICAL_WIDTH * 0.5, cardY + 46);
 
   ctx.fillStyle = '#f2f7ff';
-  ctx.font = '700 38px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(title, LOGICAL_WIDTH * 0.5, cardY + 108);
+  ctx.font = '700 36px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(title, LOGICAL_WIDTH * 0.5, cardY + 98);
 
   ctx.fillStyle = '#9bb2d4';
-  ctx.font = '400 17px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(subtitle, LOGICAL_WIDTH * 0.5, cardY + 150);
+  ctx.font = '400 16px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(subtitle, LOGICAL_WIDTH * 0.5, cardY + 138);
 
-  ctx.fillStyle = '#e6f0ff';
-  ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(prompt, LOGICAL_WIDTH * 0.5, cardY + 212);
+  if (stats && stats.length > 0) {
+    const statText = stats.join('   •   ');
+    ctx.fillStyle = 'rgba(20, 28, 62, 0.9)';
+    ctx.strokeStyle = 'rgba(140, 174, 234, 0.35)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, cardX + 36, cardY + 162, cardW - 72, 34, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#e6f0ff';
+    ctx.font = '600 13px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(statText, LOGICAL_WIDTH * 0.5, cardY + 179);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  if (buttons && buttons.length > 0) {
+    const rects = getOverlayButtonRects(buttons.length, cardH);
+    ctx.textBaseline = 'middle';
+    buttons.forEach((btn, idx) => {
+      const r = rects[idx];
+      const hovered = hoveredButtonId === btn.id;
+      const btnColor = btn.accent || accent;
+      ctx.fillStyle = hovered ? 'rgba(30, 42, 86, 0.98)' : 'rgba(18, 25, 56, 0.94)';
+      ctx.strokeStyle = hovered ? '#ffffff' : btnColor;
+      ctx.lineWidth = hovered ? 2 : 1.4;
+      roundRect(ctx, r.x, r.y, r.w, r.h, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = hovered ? '#ffffff' : '#f0f6ff';
+      ctx.font = '600 13px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(btn.label, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+    });
+    ctx.textBaseline = 'alphabetic';
+  } else if (prompt) {
+    ctx.fillStyle = '#e6f0ff';
+    ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(prompt, LOGICAL_WIDTH * 0.5, cardY + cardH - 42);
+  }
 
   ctx.restore();
 }
