@@ -162,6 +162,13 @@ function updateStripTemperature(dt) {
     world.strip.minTemp,
     Math.min(world.strip.maxTemp, world.strip.temp + rate * dt)
   );
+
+  // Smooth spring interpolation for visual strip bending animation
+  const stiffness = 75;
+  const damping = 14;
+  const accel = (world.strip.temp - world.strip.visualTemp) * stiffness - world.strip.visualVel * damping;
+  world.strip.visualVel += accel * dt;
+  world.strip.visualTemp += world.strip.visualVel * dt;
 }
 
 function stepShadowToward(goalX, stepAmount) {

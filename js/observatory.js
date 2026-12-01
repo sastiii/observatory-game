@@ -893,6 +893,8 @@ export function createBimetallicStrip(x = 450, y = 385, initialTemp = 35) {
     x,
     y,
     temp: initialTemp,
+    visualTemp: initialTemp,
+    visualVel: 0,
     minTemp: 0,
     maxTemp: 100,
     zone: LightingZone.SUNLIGHT,
@@ -1185,8 +1187,16 @@ export function renderScoreBadge(ctx, score) {
  * @param {number} time
  */
 export function renderBimetallicStrip(ctx, strip, time) {
+  const animTemp = strip.visualTemp ?? strip.temp;
+  const animRatio = Math.max(0, Math.min(1, animTemp / strip.maxTemp));
   const ratio = Math.max(0, Math.min(1, strip.temp / strip.maxTemp));
-  const bend = (ratio - 0.3) * 18; // Curves down slightly when cold, bends strongly up when hot
+  const activeQuiver =
+    strip.zone === LightingZone.SUNLIGHT
+      ? 0.45 * Math.sin(time * 15)
+      : strip.zone === LightingZone.UMBRA
+        ? 0.25 * Math.sin(time * 10)
+        : 0;
+  const bend = (animRatio - 0.3) * 18 + activeQuiver; // Smooth spring-damped flex
   const bendLevel = getBendingLevel(strip.temp);
   const displayTemp = Math.round(strip.temp);
   const inTarget = isStripInTargetRange(strip.temp);
@@ -1278,6 +1288,29 @@ export function renderBimetallicStrip(ctx, strip, time) {
   ctx.beginPath();
   ctx.arc(tipX, tipY, 2.5, 0, Math.PI * 2);
   ctx.fill();
+
+  // Rising golden thermal shimmer arcs in Sunlight or subtle frost ticks in cold Umbra
+  if (strip.zone === LightingZone.SUNLIGHT && strip.temp < 99) {
+    for (let i = 0; i < 2; i += 1) {
+      const lift = ((time * 18 + i * 9) % 18);
+      const alpha = (1 - lift / 18) * 0.45;
+      ctx.strokeStyle = `rgba(255, 214, 102, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(2 + i * 6, -12 - lift, 4, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
+  } else if (strip.zone === LightingZone.UMBRA && strip.temp < 45) {
+    ctx.strokeStyle = 'rgba(148, 214, 255, 0.45)';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i * Math.PI) / 2 + time * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 23, Math.sin(a) * 23);
+      ctx.lineTo(Math.cos(a) * 27, Math.sin(a) * 27);
+      ctx.stroke();
+    }
+  }
 
   // Compact status label beneath the strip pedestal showing zone, temp, and bending level
   const rateHint =
