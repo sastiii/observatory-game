@@ -2074,6 +2074,220 @@ export function renderOverlayCard(
   ctx.restore();
 }
 
+export function getTutorialButtonRects() {
+  const cardH = 516;
+  const cardY = (LOGICAL_HEIGHT - cardH) * 0.5;
+  const btnW = 200;
+  const btnH = 36;
+  const gap = 18;
+  const startX = (LOGICAL_WIDTH - (btnW * 2 + gap)) * 0.5;
+  const y = cardY + cardH - 54;
+  return [
+    { x: startX, y, w: btnW, h: btnH },
+    { x: startX + btnW + gap, y, w: btnW, h: btnH },
+  ];
+}
+
+/**
+ * Draws the interactive tutorial overlay explaining sunlight, shadows,
+ * temperature, bending, circuits, and noise.
+ */
+export function renderTutorialOverlay(ctx, hoveredButtonId = null) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(4, 6, 18, 0.80)';
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  const cardW = 880;
+  const cardH = 516;
+  const cardX = (LOGICAL_WIDTH - cardW) * 0.5;
+  const cardY = (LOGICAL_HEIGHT - cardH) * 0.5;
+
+  ctx.fillStyle = 'rgba(11, 16, 40, 0.96)';
+  ctx.strokeStyle = '#73c7ff';
+  ctx.lineWidth = 1.75;
+  roundRect(ctx, cardX, cardY, cardW, cardH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd666';
+  ctx.font = '600 12px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('OBSERVATORY FIELD MANUAL', LOGICAL_WIDTH * 0.5, cardY + 34);
+
+  ctx.fillStyle = '#f2f7ff';
+  ctx.font = '700 28px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('How to Solve the Eclipse Puzzle', LOGICAL_WIDTH * 0.5, cardY + 68);
+
+  const topics = [
+    {
+      title: '1. Sunlight',
+      color: '#ffd666',
+      lines: [
+        'Golden eclipse sunlight heats',
+        'the bimetallic strip rapidly (▲▲).',
+      ],
+      icon: 'sun',
+    },
+    {
+      title: '2. Shadows (Penumbra & Umbra)',
+      color: '#b894ff',
+      lines: [
+        'Shift shadows with Tab/E + A/D:',
+        'Penumbra heats slowly (▲); Umbra cools (▼).',
+      ],
+      icon: 'shadow',
+    },
+    {
+      title: '3. Temperature (0–100)',
+      color: '#8ef0ff',
+      lines: [
+        'Use Heat (H) & Cool (C) to keep',
+        'TEMP inside 65–75 before the 90s timer ends.',
+      ],
+      icon: 'temp',
+    },
+    {
+      title: '4. Strip Bending',
+      color: '#ff9e66',
+      lines: [
+        'Heat curls the two-metal strip upward',
+        '(BEND %). At 65–75 it aligns the switch.',
+      ],
+      icon: 'bend',
+    },
+    {
+      title: '5. Circuits & Latch',
+      color: '#7cf2c2',
+      lines: [
+        'Hold 65–75 (or press F / click Latch)',
+        'to power the circuit and unlock the Beacon.',
+      ],
+      icon: 'circuit',
+    },
+    {
+      title: '6. Noise & Sentry',
+      color: '#ff7084',
+      lines: [
+        'Heat/Cool creates Noise (wait idle to drop).',
+        '100 Noise or Sentry/Scanner contact = Game Over!',
+      ],
+      icon: 'noise',
+    },
+  ];
+
+  const cols = 2;
+  const boxW = 396;
+  const boxH = 102;
+  const gapX = 24;
+  const gapY = 16;
+  const gridStartX = cardX + (cardW - (boxW * cols + gapX)) * 0.5;
+  const gridStartY = cardY + 96;
+
+  topics.forEach((topic, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const bx = gridStartX + col * (boxW + gapX);
+    const by = gridStartY + row * (boxH + gapY);
+
+    ctx.fillStyle = 'rgba(18, 24, 54, 0.92)';
+    ctx.strokeStyle = 'rgba(130, 168, 224, 0.30)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, bx, by, boxW, boxH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small custom Canvas icon on left of box
+    const ix = bx + 26;
+    const iy = by + 32;
+    ctx.save();
+    if (topic.icon === 'sun') {
+      ctx.fillStyle = '#ffd666';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (topic.icon === 'shadow') {
+      ctx.fillStyle = '#b894ff';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#070a1c';
+      ctx.beginPath();
+      ctx.arc(ix + 4, iy - 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (topic.icon === 'temp') {
+      ctx.strokeStyle = '#8ef0ff';
+      ctx.lineWidth = 2;
+      roundRect(ctx, ix - 4, iy - 10, 8, 20, 4);
+      ctx.stroke();
+      ctx.fillStyle = '#ffd666';
+      ctx.fillRect(ix - 2, iy - 2, 4, 10);
+    } else if (topic.icon === 'bend') {
+      ctx.strokeStyle = '#ff9e66';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ix - 9, iy + 5);
+      ctx.quadraticCurveTo(ix, iy + 2, ix + 9, iy - 7);
+      ctx.stroke();
+    } else if (topic.icon === 'circuit') {
+      ctx.strokeStyle = '#7cf2c2';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(ix - 10, iy);
+      ctx.lineTo(ix + 10, iy);
+      ctx.stroke();
+      ctx.fillStyle = '#7cf2c2';
+      ctx.beginPath();
+      ctx.arc(ix, iy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = '#ff7084';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ix, iy, 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ix, iy, 9, -0.7, 0.7);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = topic.color;
+    ctx.font = '700 13.5px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(topic.title, bx + 48, by + 31);
+
+    ctx.fillStyle = '#c8d8f4';
+    ctx.font = '400 12.5px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(topic.lines[0], bx + 48, by + 57);
+    ctx.fillText(topic.lines[1], bx + 48, by + 77);
+  });
+
+  const btnRects = getTutorialButtonRects();
+  const buttons = [
+    { id: 'TUTORIAL_START', label: 'Start Game (Enter)', accent: '#7cf2c2' },
+    { id: 'TUTORIAL_BACK', label: 'Back to Menu (Esc / T)', accent: '#73c7ff' },
+  ];
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  buttons.forEach((btn, idx) => {
+    const r = btnRects[idx];
+    const hovered = hoveredButtonId === btn.id;
+    ctx.fillStyle = hovered ? 'rgba(30, 42, 86, 0.98)' : 'rgba(18, 25, 56, 0.94)';
+    ctx.strokeStyle = hovered ? '#ffffff' : btn.accent;
+    ctx.lineWidth = hovered ? 2 : 1.4;
+    roundRect(ctx, r.x, r.y, r.w, r.h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = hovered ? '#ffffff' : '#f0f6ff';
+    ctx.font = '600 13px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(btn.label, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+  });
+
+  ctx.restore();
+}
+
 function roundRect(ctx, x, y, width, height, radius) {
   ctx.beginPath();
   ctx.moveTo(x + radius, y);

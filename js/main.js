@@ -13,6 +13,7 @@ import {
   HUD_RECTS,
   isPointInRect,
   getOverlayButtonRects,
+  getTutorialButtonRects,
   createStarfield,
   createShadowState,
   createBimetallicStrip,
@@ -35,6 +36,7 @@ import {
   renderBeacon,
   renderPlayer,
   renderOverlayCard,
+  renderTutorialOverlay,
 } from './observatory.js';
 
 const LEVEL_DURATION_SECONDS = 90;
@@ -112,6 +114,7 @@ let activePointerAction = null; // 'HEAT' | 'COOL' | null
 let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | 'RESTART' | 'LATCH' | overlay btn id | null
 let playerMoveTarget = null;
 let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE' | 'TIMEOUT'
+let tutorialOpen = false;
 
 const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
@@ -368,17 +371,26 @@ const fsm = new StateMachine(GameState.MENU, {
   [GameState.MENU]: {
     onEnter() {
       levelIndex = 0;
+      tutorialOpen = false;
       loadLevel(levelIndex);
     },
     render(context) {
       renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
-      renderOverlayCard(context, {
-        eyebrow: 'Observatory Dome',
-        title: 'Nocturne Meridian',
-        subtitle: 'Navigate the dome floor, avoid the telescope sweep, reach the golden beacon.',
-        prompt: 'Press Enter, Space, or Click to Begin',
-        accent: '#73c7ff',
-      });
+      if (tutorialOpen) {
+        renderTutorialOverlay(context, hoveredControl);
+      } else {
+        renderOverlayCard(context, {
+          eyebrow: 'Observatory Dome',
+          title: 'Nocturne Meridian',
+          subtitle: 'Balance eclipse shadows, latch the 65–75 circuit, avoid sentry & scanner.',
+          buttons: [
+            { id: 'START', label: 'Start Game (Enter)', accent: '#7cf2c2' },
+            { id: 'TUTORIAL', label: 'Tutorial (T)', accent: '#ffd666' },
+          ],
+          hoveredButtonId: hoveredControl,
+          accent: '#73c7ff',
+        });
+      }
     },
   },
 
@@ -710,6 +722,18 @@ function getHoveredControlId(pt) {
   if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
     return 'MENU';
   }
+  if (fsm.current === GameState.MENU) {
+    if (tutorialOpen) {
+      const [startRect, backRect] = getTutorialButtonRects();
+      if (isPointInRect(pt.x, pt.y, startRect)) return 'TUTORIAL_START';
+      if (isPointInRect(pt.x, pt.y, backRect)) return 'TUTORIAL_BACK';
+      return null;
+    }
+    const [startRect, tutRect] = getOverlayButtonRects(2, 306);
+    if (isPointInRect(pt.x, pt.y, startRect)) return 'START';
+    if (isPointInRect(pt.x, pt.y, tutRect)) return 'TUTORIAL';
+    return 'OVERLAY';
+  }
   if (fsm.current === GameState.CAUGHT) {
     const [retryRect, menuRect] = getOverlayButtonRects(2, 306);
     if (isPointInRect(pt.x, pt.y, retryRect)) return 'RETRY';
@@ -739,6 +763,28 @@ canvas.addEventListener('pointerdown', (event) => {
 
   if (fsm.current !== GameState.MENU && isPointInRect(pt.x, pt.y, HUD_RECTS.menuBtn)) {
     fsm.transition(GameState.MENU);
+    return;
+  }
+
+  if (fsm.current === GameState.MENU) {
+    if (tutorialOpen) {
+      const [startRect, backRect] = getTutorialButtonRects();
+      if (isPointInRect(pt.x, pt.y, startRect)) {
+        tutorialOpen = false;
+        handleConfirmAction();
+      } else if (isPointInRect(pt.x, pt.y, backRect)) {
+        tutorialOpen = false;
+      }
+      return;
+    }
+    const [startRect, tutRect] = getOverlayButtonRects(2, 306);
+    if (isPointInRect(pt.x, pt.y, tutRect)) {
+      tutorialOpen = true;
+    } else if (isPointInRect(pt.x, pt.y, startRect)) {
+      handleConfirmAction();
+    } else {
+      handleConfirmAction();
+    }
     return;
   }
 
@@ -859,12 +905,22 @@ window.addEventListener('keydown', (event) => {
   ) {
     restartCurrentLevel();
     return;
+  } else if (event.code === 'KeyT' && fsm.current === GameState.MENU) {
+    tutorialOpen = !tutorialOpen;
+    return;
   }
 
   if (event.code === 'Enter' || event.code === 'Space') {
+    if (fsm.current === GameState.MENU && tutorialOpen) {
+      tutorialOpen = false;
+    }
     handleConfirmAction();
-  } else if (event.code === 'Escape' && fsm.current !== GameState.MENU) {
-    fsm.transition(GameState.MENU);
+  } else if (event.code === 'Escape') {
+    if (fsm.current === GameState.MENU && tutorialOpen) {
+      tutorialOpen = false;
+    } else if (fsm.current !== GameState.MENU) {
+      fsm.transition(GameState.MENU);
+    }
   }
 });
 
