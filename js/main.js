@@ -3,7 +3,10 @@ import {
   playCircuitActivatedSound,
   playCircuitLockedSound,
   playActionTickSound,
+  playThermalPulse,
   playWarningSound,
+  playLevelCompleteSound,
+  playVictorySound,
   playCaughtSound,
 } from './audio.js';
 import {
@@ -473,9 +476,11 @@ const fsm = new StateMachine(GameState.MENU, {
       if (heating && !cooling) {
         stepShadowToward(getSunlightGoalX(), world.shadow.speed * dt);
         world.shadow.isAdjusting = true;
+        playThermalPulse(true);
       } else if (cooling && !heating) {
         stepShadowToward(world.strip.x, world.shadow.speed * dt);
         world.shadow.isAdjusting = true;
+        playThermalPulse(false);
       } else if (isShadowControlActive()) {
         if (moveX !== 0) {
           world.shadow.targetX = Math.max(
@@ -587,10 +592,11 @@ const fsm = new StateMachine(GameState.MENU, {
           world.circuit.lockedHintTimer = Math.max(world.circuit.lockedHintTimer, 0.4);
         } else {
           recordLevelCompletionScore();
-          playCircuitActivatedSound();
           if (levelIndex + 1 < LEVELS.length) {
+            playLevelCompleteSound();
             fsm.transition(GameState.LEVEL_COMPLETE);
           } else {
+            playVictorySound();
             fsm.transition(GameState.VICTORY);
           }
         }

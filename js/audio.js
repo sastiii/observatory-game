@@ -1,5 +1,6 @@
 let audioCtx = null;
 let lastWarningAt = 0;
+let lastThermalAt = 0;
 
 function getAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -76,6 +77,21 @@ export function playActionTickSound(isHeat) {
 }
 
 /**
+ * Throttled thermal hum/chime while holding Heat or Cool controls.
+ * @param {boolean} isHeat
+ */
+export function playThermalPulse(isHeat) {
+  const now = performance.now();
+  if (now - lastThermalAt < 260) return;
+  lastThermalAt = now;
+  playTone(isHeat ? 360 : 240, 0.1, {
+    type: 'sine',
+    volume: 0.025,
+    endFreq: isHeat ? 430 : 190,
+  });
+}
+
+/**
  * Throttled caution ping for high noise or approaching sentry warnings.
  */
 export function playWarningSound() {
@@ -83,6 +99,34 @@ export function playWarningSound() {
   if (now - lastWarningAt < 900) return;
   lastWarningAt = now;
   playTone(620, 0.11, { type: 'triangle', volume: 0.05 });
+}
+
+/**
+ * Uplifting two-step chime when clearing an observatory sector.
+ */
+export function playLevelCompleteSound() {
+  const notes = [587.33, 739.99, 880];
+  notes.forEach((freq, idx) => {
+    playTone(freq, 0.24, {
+      type: 'triangle',
+      volume: 0.08,
+      delay: idx * 0.08,
+    });
+  });
+}
+
+/**
+ * Celebratory celestial arpeggio when completing all sectors.
+ */
+export function playVictorySound() {
+  const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+  notes.forEach((freq, idx) => {
+    playTone(freq, 0.3, {
+      type: 'triangle',
+      volume: 0.09,
+      delay: idx * 0.09,
+    });
+  });
 }
 
 /**
