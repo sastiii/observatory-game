@@ -337,7 +337,7 @@ const fsm = new StateMachine(GameState.MENU, {
         coolingActive: isCoolingActive(),
         hoveredControl,
       });
-      renderTemperatureMeter(context, world.strip);
+      renderTemperatureMeter(context, world.strip, totalTime);
     },
   },
 

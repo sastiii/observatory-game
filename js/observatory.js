@@ -806,6 +806,17 @@ export function createBimetallicStrip(x = 450, y = 385, initialTemp = 35) {
   };
 }
 
+export const TARGET_TEMP_MIN = 65;
+export const TARGET_TEMP_MAX = 75;
+
+/**
+ * Returns true when the bimetallic strip temperature is within the target 65-75 band.
+ * @param {number} temp
+ */
+export function isStripInTargetRange(temp) {
+  return temp >= TARGET_TEMP_MIN && temp <= TARGET_TEMP_MAX;
+}
+
 /**
  * Computes the normalized bending percentage (0-100) from strip temperature.
  * @param {number} temp
@@ -980,14 +991,20 @@ export function renderBimetallicStrip(ctx, strip, time) {
   const bend = (ratio - 0.3) * 18; // Curves down slightly when cold, bends strongly up when hot
   const bendLevel = getBendingLevel(strip.temp);
   const displayTemp = Math.round(strip.temp);
+  const inTarget = isStripInTargetRange(strip.temp);
 
   ctx.save();
   ctx.translate(strip.x, strip.y);
 
-  // Subtle thermal halo around the sensor based on temperature
-  const glowRadius = 30 + 6 * Math.sin(time * 3);
+  // Subtle thermal halo around the sensor based on temperature / target match
+  const glowRadius = inTarget
+    ? 38 + 5 * Math.sin(time * 5)
+    : 30 + 6 * Math.sin(time * 3);
   const glowGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, glowRadius);
-  if (ratio > 0.65) {
+  if (inTarget) {
+    glowGrad.addColorStop(0, 'rgba(94, 245, 176, 0.44)');
+    glowGrad.addColorStop(1, 'rgba(94, 245, 176, 0)');
+  } else if (ratio > 0.65) {
     glowGrad.addColorStop(0, 'rgba(255, 168, 64, 0.34)');
     glowGrad.addColorStop(1, 'rgba(255, 130, 48, 0)');
   } else if (ratio < 0.3) {
@@ -1002,12 +1019,32 @@ export function renderBimetallicStrip(ctx, strip, time) {
   ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
   ctx.fill();
 
+  // Pulsing emerald target resonance ring when inside 65-75
+  if (inTarget) {
+    const ringRadius = 25 + 2.5 * Math.sin(time * 6);
+    ctx.strokeStyle = 'rgba(124, 242, 194, 0.88)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   // Brass & dark-navy instrument base pad
   ctx.fillStyle = '#192044';
-  ctx.strokeStyle = '#d9a441';
-  ctx.lineWidth = 1.75;
+  ctx.strokeStyle = inTarget ? '#7cf2c2' : '#d9a441';
+  ctx.lineWidth = inTarget ? 2.2 : 1.75;
   ctx.beginPath();
   ctx.arc(0, 0, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Target contact switch node positioned at the 70-degree bend height
+  const targetBendY = -((0.7 - 0.3) * 18);
+  ctx.fillStyle = inTarget ? '#7cf2c2' : 'rgba(124, 242, 194, 0.35)';
+  ctx.strokeStyle = inTarget ? '#ffffff' : 'rgba(124, 242, 194, 0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(16, targetBendY, inTarget ? 3.8 : 2.8, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -1022,7 +1059,7 @@ export function renderBimetallicStrip(ctx, strip, time) {
   const ctrlY = -bend * 0.38;
 
   // Lower brass/copper layer (expands more when heated)
-  ctx.strokeStyle = ratio > 0.7 ? '#ff8e53' : '#f0be59';
+  ctx.strokeStyle = inTarget ? '#7cf2c2' : ratio > 0.7 ? '#ff8e53' : '#f0be59';
   ctx.lineWidth = 3.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -1031,7 +1068,7 @@ export function renderBimetallicStrip(ctx, strip, time) {
   ctx.stroke();
 
   // Upper cool steel/violet layer
-  ctx.strokeStyle = '#9ec8ff';
+  ctx.strokeStyle = inTarget ? '#e2fff2' : '#9ec8ff';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(-10, -1.2);
@@ -1039,7 +1076,7 @@ export function renderBimetallicStrip(ctx, strip, time) {
   ctx.stroke();
 
   // Tip indicator dot
-  ctx.fillStyle = ratio > 0.65 ? '#ffd666' : '#cfe6ff';
+  ctx.fillStyle = inTarget ? '#ffffff' : ratio > 0.65 ? '#ffd666' : '#cfe6ff';
   ctx.beginPath();
   ctx.arc(tipX, tipY, 2.5, 0, Math.PI * 2);
   ctx.fill();
@@ -1053,44 +1090,83 @@ export function renderBimetallicStrip(ctx, strip, time) {
         : '▼';
   ctx.textAlign = 'center';
   ctx.font = '600 10px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle =
-    strip.zone === LightingZone.SUNLIGHT
-      ? 'rgba(255, 224, 130, 0.92)'
-      : strip.zone === LightingZone.PENUMBRA
-        ? 'rgba(214, 190, 255, 0.92)'
-        : 'rgba(148, 196, 255, 0.92)';
-  ctx.fillText(
-    `STRIP • ${strip.zone} ${rateHint} • ${displayTemp}° (BEND ${bendLevel}%)`,
-    0,
-    33
-  );
+  if (inTarget) {
+    ctx.fillStyle = '#7cf2c2';
+    ctx.fillText(
+      `TARGET 65-75 ✓ • ${displayTemp}° (BEND ${bendLevel}%)`,
+      0,
+      34
+    );
+  } else {
+    ctx.fillStyle =
+      strip.zone === LightingZone.SUNLIGHT
+        ? 'rgba(255, 224, 130, 0.92)'
+        : strip.zone === LightingZone.PENUMBRA
+          ? 'rgba(214, 190, 255, 0.92)'
+          : 'rgba(148, 196, 255, 0.92)';
+    ctx.fillText(
+      `STRIP • ${strip.zone} ${rateHint} • ${displayTemp}° (BEND ${bendLevel}%)`,
+      0,
+      33
+    );
+  }
 
   ctx.restore();
 }
 
 /**
- * Displays the bimetallic strip temperature and bending level numerically and with a visual meter bar.
+ * Displays the bimetallic strip temperature and bending level numerically and with a visual meter bar,
+ * highlighting the 65-75 target range with clear visual feedback.
  * @param {CanvasRenderingContext2D} ctx
  * @param {ReturnType<typeof createBimetallicStrip>} strip
+ * @param {number} [time]
  */
-export function renderTemperatureMeter(ctx, strip) {
+export function renderTemperatureMeter(ctx, strip, time = 0) {
   const ratio = Math.max(0, Math.min(1, strip.temp / strip.maxTemp));
   const displayTemp = Math.round(strip.temp);
   const bendLevel = getBendingLevel(strip.temp);
+  const inTarget = isStripInTargetRange(strip.temp);
 
   const panel = HUD_RECTS.tempPanel;
 
   ctx.save();
 
+  // Target-range confirmation pill directly above the meter when inside 65-75
+  if (inTarget) {
+    const badgeW = 212;
+    const badgeH = 22;
+    const badgeX = panel.x + (panel.w - badgeW) * 0.5;
+    const badgeY = panel.y - 28;
+    const pulseAlpha = 0.8 + 0.2 * Math.sin(time * 6);
+
+    ctx.fillStyle = 'rgba(10, 32, 30, 0.94)';
+    ctx.strokeStyle = `rgba(124, 242, 194, ${pulseAlpha.toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 11px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#7cf2c2';
+    ctx.fillText(
+      'TARGET RANGE 65–75 ✓',
+      badgeX + badgeW * 0.5,
+      badgeY + badgeH * 0.5 + 0.5
+    );
+  }
+
   // Outer panel pill
-  ctx.fillStyle = 'rgba(8, 12, 30, 0.90)';
-  ctx.strokeStyle =
-    strip.zone === LightingZone.SUNLIGHT
+  ctx.fillStyle = inTarget ? 'rgba(10, 26, 36, 0.94)' : 'rgba(8, 12, 30, 0.90)';
+  ctx.strokeStyle = inTarget
+    ? '#7cf2c2'
+    : strip.zone === LightingZone.SUNLIGHT
       ? '#ffd666'
       : strip.zone === LightingZone.PENUMBRA
         ? '#b894ff'
         : '#73c7ff';
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = inTarget ? 2.1 : 1.4;
   roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 13);
   ctx.fill();
   ctx.stroke();
@@ -1099,8 +1175,13 @@ export function renderTemperatureMeter(ctx, strip) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = '700 11px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle =
-    ratio > 0.7 ? '#ffd666' : ratio < 0.3 ? '#98d8ff' : '#e6dcff';
+  ctx.fillStyle = inTarget
+    ? '#7cf2c2'
+    : ratio > 0.7
+      ? '#ffd666'
+      : ratio < 0.3
+        ? '#98d8ff'
+        : '#e6dcff';
   ctx.fillText(
     `TEMP ${displayTemp}/100`,
     panel.x + 12,
@@ -1120,19 +1201,38 @@ export function renderTemperatureMeter(ctx, strip) {
   ctx.fill();
   ctx.stroke();
 
+  // Target zone band (65-75) marked cleanly inside the meter track
+  const targetStart = barX + barW * (TARGET_TEMP_MIN / strip.maxTemp);
+  const targetWidth = barW * ((TARGET_TEMP_MAX - TARGET_TEMP_MIN) / strip.maxTemp);
+  ctx.fillStyle = inTarget
+    ? 'rgba(124, 242, 194, 0.38)'
+    : 'rgba(124, 242, 194, 0.18)';
+  ctx.fillRect(targetStart, barY + 1, targetWidth, barH - 2);
+
   // Filled thermal gradient bar
   const fillW = Math.max(0, barW * ratio);
   if (fillW > 1) {
     const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
     barGrad.addColorStop(0, '#6ec6ff');
     barGrad.addColorStop(0.5, '#b68cff');
-    barGrad.addColorStop(0.78, '#ffd166');
+    barGrad.addColorStop(0.7, '#7cf2c2');
+    barGrad.addColorStop(0.84, '#ffd166');
     barGrad.addColorStop(1, '#ff7854');
 
     ctx.fillStyle = barGrad;
     roundRect(ctx, barX, barY, fillW, barH, 5);
     ctx.fill();
   }
+
+  // Crisp target tick lines at 65 and 75 on top of the bar
+  ctx.strokeStyle = inTarget ? '#ffffff' : 'rgba(124, 242, 194, 0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(targetStart, barY - 1.5);
+  ctx.lineTo(targetStart, barY + barH + 1.5);
+  ctx.moveTo(targetStart + targetWidth, barY - 1.5);
+  ctx.lineTo(targetStart + targetWidth, barY + barH + 1.5);
+  ctx.stroke();
 
   // Bending level + heating/cooling arrow on right
   const rateSymbol =
@@ -1144,7 +1244,7 @@ export function renderTemperatureMeter(ctx, strip) {
 
   ctx.textAlign = 'right';
   ctx.font = '700 11px "Inter", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = '#dce8ff';
+  ctx.fillStyle = inTarget ? '#7cf2c2' : '#dce8ff';
   ctx.fillText(
     `BEND ${bendLevel}% ${rateSymbol}`,
     panel.x + panel.w - 12,
