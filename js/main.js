@@ -1,0 +1,312 @@
+import { GameState, StateMachine } from './state.js';
+import {
+  LOGICAL_WIDTH,
+  LOGICAL_HEIGHT,
+  createStarfield,
+  renderObservatoryBackdrop,
+  renderScannerBeam,
+  renderBeacon,
+  renderPlayer,
+  renderOverlayCard,
+} from './observatory.js';
+
+const LEVELS = [
+  {
+    name: 'Sector I — Outer Aperture',
+    playerStart: { x: 220, y: 540 },
+    beacon: { x: 1050, y: 195, radius: 18 },
+    beam: {
+      x: 640,
+      y: 375,
+      baseAngle: -Math.PI * 0.5,
+      sweepArc: 1.35,
+      sweepSpeed: 1.05,
+      halfFov: 0.24,
+      range: 360,
+    },
+  },
+  {
+    name: 'Sector II — Zenith Meridian',
+    playerStart: { x: 200, y: 190 },
+    beacon: { x: 1070, y: 525, radius: 18 },
+    beam: {
+      x: 640,
+      y: 375,
+      baseAngle: Math.PI * 0.25,
+      sweepArc: 1.9,
+      sweepSpeed: 1.45,
+      halfFov: 0.26,
+      range: 390,
+    },
+  },
+];
+
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const stars = createStarfield(120);
+
+const keys = new Set();
+let totalTime = 0;
+let levelIndex = 0;
+
+const world = {
+  player: { x: 220, y: 540, radius: 12, speed: 290 },
+  beacon: { x: 1050, y: 195, radius: 18 },
+  beam: {
+    x: 640,
+    y: 375,
+    angle: 0,
+    halfFov: 0.24,
+    range: 360,
+    alert: false,
+  },
+};
+
+function loadLevel(index) {
+  const cfg = LEVELS[index];
+  world.player.x = cfg.playerStart.x;
+  world.player.y = cfg.playerStart.y;
+  world.beacon.x = cfg.beacon.x;
+  world.beacon.y = cfg.beacon.y;
+  world.beacon.radius = cfg.beacon.radius;
+  world.beam.x = cfg.beam.x;
+  world.beam.y = cfg.beam.y;
+  world.beam.halfFov = cfg.beam.halfFov;
+  world.beam.range = cfg.beam.range;
+  world.beam.angle = cfg.beam.baseAngle;
+  world.beam.alert = false;
+}
+
+function configureCanvasScale() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = LOGICAL_WIDTH * dpr;
+  canvas.height = LOGICAL_HEIGHT * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function normalizeAngle(angle) {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function isPlayerInsideBeam() {
+  const dx = world.player.x - world.beam.x;
+  const dy = world.player.y - world.beam.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > world.beam.range + world.player.radius * 0.5) {
+    return false;
+  }
+  const angleToPlayer = Math.atan2(dy, dx);
+  const delta = Math.abs(normalizeAngle(angleToPlayer - world.beam.angle));
+  return delta <= world.beam.halfFov;
+}
+
+function isPlayerAtBeacon() {
+  const dx = world.player.x - world.beacon.x;
+  const dy = world.player.y - world.beacon.y;
+  return Math.hypot(dx, dy) <= world.player.radius + world.beacon.radius;
+}
+
+function renderHud(context) {
+  context.save();
+  context.fillStyle = 'rgba(205, 224, 255, 0.88)';
+  context.font = '600 14px "Inter", "Segoe UI", system-ui, sans-serif';
+  context.textAlign = 'left';
+  context.fillText(LEVELS[levelIndex].name, 28, 34);
+
+  context.textAlign = 'right';
+  context.fillStyle = 'rgba(145, 174, 216, 0.85)';
+  context.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+  context.fillText(
+    `STATE: ${fsm.current}  |  WASD / Arrows: Move  |  Esc: Menu`,
+    LOGICAL_WIDTH - 28,
+    34
+  );
+  context.restore();
+}
+
+const fsm = new StateMachine(GameState.MENU, {
+  [GameState.MENU]: {
+    onEnter() {
+      levelIndex = 0;
+      loadLevel(levelIndex);
+    },
+    render(context) {
+      renderObservatoryBackdrop(context, stars, totalTime);
+      renderOverlayCard(context, {
+        eyebrow: 'Observatory Dome',
+        title: 'Nocturne Meridian',
+        subtitle: 'Navigate the dome floor, avoid the telescope sweep, reach the golden beacon.',
+        prompt: 'Press Enter or Space to Begin',
+        accent: '#73c7ff',
+      });
+    },
+  },
+
+  [GameState.PLAYING]: {
+    onEnter(prevState) {
+      if (prevState === GameState.MENU || prevState === GameState.VICTORY) {
+        levelIndex = 0;
+      }
+      loadLevel(levelIndex);
+    },
+    update(dt, elapsed) {
+      let moveX = 0;
+      let moveY = 0;
+      if (keys.has('ArrowLeft') || keys.has('KeyA')) moveX -= 1;
+      if (keys.has('ArrowRight') || keys.has('KeyD')) moveX += 1;
+      if (keys.has('ArrowUp') || keys.has('KeyW')) moveY -= 1;
+      if (keys.has('ArrowDown') || keys.has('KeyS')) moveY += 1;
+
+      if (moveX !== 0 || moveY !== 0) {
+        const len = Math.hypot(moveX, moveY);
+        world.player.x += (moveX / len) * world.player.speed * dt;
+        world.player.y += (moveY / len) * world.player.speed * dt;
+      }
+
+      const margin = world.player.radius + 20;
+      world.player.x = Math.max(margin, Math.min(LOGICAL_WIDTH - margin, world.player.x));
+      world.player.y = Math.max(margin + 36, Math.min(LOGICAL_HEIGHT - margin, world.player.y));
+
+      const cfg = LEVELS[levelIndex].beam;
+      world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
+
+      if (isPlayerInsideBeam()) {
+        world.beam.alert = true;
+        fsm.transition(GameState.CAUGHT);
+        return;
+      }
+
+      if (isPlayerAtBeacon()) {
+        if (levelIndex + 1 < LEVELS.length) {
+          fsm.transition(GameState.LEVEL_COMPLETE);
+        } else {
+          fsm.transition(GameState.VICTORY);
+        }
+      }
+    },
+    render(context) {
+      renderObservatoryBackdrop(context, stars, totalTime);
+      renderScannerBeam(context, world.beam);
+      renderBeacon(context, world.beacon, totalTime);
+      renderPlayer(context, world.player);
+      renderHud(context);
+    },
+  },
+
+  [GameState.LEVEL_COMPLETE]: {
+    render(context) {
+      renderObservatoryBackdrop(context, stars, totalTime);
+      renderScannerBeam(context, world.beam);
+      renderBeacon(context, world.beacon, totalTime);
+      renderPlayer(context, world.player);
+      renderOverlayCard(context, {
+        eyebrow: LEVELS[levelIndex].name,
+        title: 'Sector Cleared',
+        subtitle: 'Telemetry synchronized without triggering the dome optical sweep.',
+        prompt: 'Press Enter or Space for Next Sector',
+        accent: '#ffd666',
+      });
+    },
+  },
+
+  [GameState.CAUGHT]: {
+    render(context) {
+      renderObservatoryBackdrop(context, stars, totalTime);
+      renderScannerBeam(context, world.beam);
+      renderBeacon(context, world.beacon, totalTime);
+      renderPlayer(context, world.player);
+      renderOverlayCard(context, {
+        eyebrow: 'Optical Intrusion Alert',
+        title: 'Spotted by Scanner',
+        subtitle: 'The observatory dome spotlight locked onto your trajectory.',
+        prompt: 'Press Enter or Space to Retry  |  Esc for Menu',
+        accent: '#ff7084',
+      });
+    },
+  },
+
+  [GameState.VICTORY]: {
+    render(context) {
+      renderObservatoryBackdrop(context, stars, totalTime);
+      renderOverlayCard(context, {
+        eyebrow: 'All Sectors Cleared',
+        title: 'Dome Alignment Complete',
+        subtitle: 'Every celestial beacon inside the observatory dome is online.',
+        prompt: 'Press Enter or Space to Play Again  |  Esc for Menu',
+        accent: '#7cf2c2',
+      });
+    },
+  },
+});
+
+function handleConfirmAction() {
+  switch (fsm.current) {
+    case GameState.MENU:
+      fsm.transition(GameState.PLAYING);
+      break;
+    case GameState.LEVEL_COMPLETE:
+      levelIndex += 1;
+      fsm.transition(GameState.PLAYING);
+      break;
+    case GameState.CAUGHT:
+      fsm.transition(GameState.PLAYING);
+      break;
+    case GameState.VICTORY:
+      fsm.transition(GameState.PLAYING);
+      break;
+    default:
+      break;
+  }
+}
+
+window.addEventListener('keydown', (event) => {
+  if (
+    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
+      event.code
+    )
+  ) {
+    event.preventDefault();
+  }
+
+  keys.add(event.code);
+
+  if (event.repeat) return;
+
+  if (event.code === 'Enter' || event.code === 'Space') {
+    handleConfirmAction();
+  } else if (event.code === 'Escape' && fsm.current !== GameState.MENU) {
+    fsm.transition(GameState.MENU);
+  }
+});
+
+window.addEventListener('keyup', (event) => {
+  keys.delete(event.code);
+});
+
+window.addEventListener('blur', () => {
+  keys.clear();
+});
+
+window.addEventListener('resize', configureCanvasScale);
+
+configureCanvasScale();
+
+let lastTimestamp = performance.now();
+
+function gameLoop(timestamp) {
+  const rawDt = (timestamp - lastTimestamp) / 1000;
+  lastTimestamp = timestamp;
+  // Clamp delta-time to prevent large simulation jumps after tab switches.
+  const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+  totalTime += dt;
+  fsm.update(dt);
+  fsm.render(ctx);
+
+  requestAnimationFrame(gameLoop);
+}
+
+requestAnimationFrame(gameLoop);
