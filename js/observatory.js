@@ -7,9 +7,53 @@ const DOME_RADIUS = 315;
 
 // Eclipse & shadow zone geometry (dark navy, violet, golden sunlight palette)
 const ECLIPSE_POS = { x: 82, y: 92 };
-const SHADOW_CENTER = { x: 870, y: 385 };
-const PENUMBRA_RADII = { rx: 325, ry: 235 };
-const UMBRA_RADII = { rx: 165, ry: 118 };
+
+export const LightingZone = Object.freeze({
+  SUNLIGHT: 'SUNLIGHT',
+  PENUMBRA: 'PENUMBRA',
+  UMBRA: 'UMBRA',
+});
+
+export function createShadowState(startX = 870) {
+  return {
+    x: startX,
+    targetX: startX,
+    y: 385,
+    umbraRx: 165,
+    umbraRy: 118,
+    penumbraRx: 325,
+    penumbraRy: 235,
+    minX: 250,
+    maxX: 1030,
+    speed: 340,
+    isAdjusting: false,
+  };
+}
+
+const DEFAULT_SHADOW = createShadowState();
+
+/**
+ * Determines which lighting zone (UMBRA, PENUMBRA, or SUNLIGHT) a point lies in.
+ * Designed so the upcoming temperature system can query any position cleanly.
+ * @param {number} x
+ * @param {number} y
+ * @param {ReturnType<typeof createShadowState>} [shadow]
+ * @returns {'SUNLIGHT' | 'PENUMBRA' | 'UMBRA'}
+ */
+export function getLightingZoneAt(x, y, shadow = DEFAULT_SHADOW) {
+  const dx = x - shadow.x;
+  const dy = y - shadow.y;
+  const umbraNorm = (dx / shadow.umbraRx) ** 2 + (dy / shadow.umbraRy) ** 2;
+  if (umbraNorm <= 1) {
+    return LightingZone.UMBRA;
+  }
+  const penumbraNorm =
+    (dx / shadow.penumbraRx) ** 2 + (dy / shadow.penumbraRy) ** 2;
+  if (penumbraNorm <= 1) {
+    return LightingZone.PENUMBRA;
+  }
+  return LightingZone.SUNLIGHT;
+}
 
 // Chamfered octagonal stone balcony terrace bounds (keeps all playable sectors on deck)
 const BALCONY_BOUNDS = {
@@ -416,74 +460,115 @@ function renderCentralWalkway(ctx) {
 /**
  * Renders visually distinct lighter penumbra and dark umbra eclipse shadow zones on the balcony.
  */
-function renderEclipseShadowZones(ctx) {
+function renderEclipseShadowZones(ctx, shadow, isShadowMode) {
   ctx.save();
   traceBalconyPath(ctx, 4);
   ctx.clip();
 
-  // 1. Lighter Penumbra Zone (broad twilight-violet outer eclipse shadow)
+  // Horizontal eclipse shadow slide track (subtle guide when adjusting shadow)
+  if (isShadowMode) {
+    ctx.strokeStyle = 'rgba(255, 214, 102, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(shadow.minX, shadow.y);
+    ctx.lineTo(shadow.maxX, shadow.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 1. Lighter Penumbra Zone (broad twilight-violet partial shadow)
   ctx.save();
-  ctx.translate(SHADOW_CENTER.x, SHADOW_CENTER.y);
-  ctx.scale(1, PENUMBRA_RADII.ry / PENUMBRA_RADII.rx);
+  ctx.translate(shadow.x, shadow.y);
+  ctx.scale(1, shadow.penumbraRy / shadow.penumbraRx);
 
   const penumbraGrad = ctx.createRadialGradient(
     0,
     0,
-    UMBRA_RADII.rx * 0.85,
+    shadow.umbraRx * 0.85,
     0,
     0,
-    PENUMBRA_RADII.rx
+    shadow.penumbraRx
   );
-  penumbraGrad.addColorStop(0, 'rgba(98, 66, 186, 0.36)');
-  penumbraGrad.addColorStop(0.65, 'rgba(84, 56, 162, 0.28)');
-  penumbraGrad.addColorStop(1, 'rgba(56, 38, 118, 0.08)');
+  penumbraGrad.addColorStop(0, 'rgba(72, 46, 148, 0.60)');
+  penumbraGrad.addColorStop(0.65, 'rgba(94, 62, 184, 0.44)');
+  penumbraGrad.addColorStop(1, 'rgba(66, 44, 142, 0.24)');
   ctx.fillStyle = penumbraGrad;
   ctx.beginPath();
-  ctx.arc(0, 0, PENUMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.arc(0, 0, shadow.penumbraRx, 0, Math.PI * 2);
   ctx.fill();
 
   // Crisp penumbra boundary ring so the lighter violet zone reads clearly
-  ctx.strokeStyle = 'rgba(176, 140, 248, 0.38)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = isShadowMode
+    ? 'rgba(255, 214, 102, 0.72)'
+    : 'rgba(196, 162, 255, 0.56)';
+  ctx.lineWidth = isShadowMode ? 2.4 : 2;
   ctx.setLineDash([8, 6]);
   ctx.beginPath();
-  ctx.arc(0, 0, PENUMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.arc(0, 0, shadow.penumbraRx, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 2. Dark Umbra Zone (deep dark-navy/black total-eclipse shadow core)
+  // 2. Dark Umbra Zone (deep dark-navy/black full-eclipse shadow core)
   ctx.save();
-  ctx.translate(SHADOW_CENTER.x, SHADOW_CENTER.y);
-  ctx.scale(1, UMBRA_RADII.ry / UMBRA_RADII.rx);
+  ctx.translate(shadow.x, shadow.y);
+  ctx.scale(1, shadow.umbraRy / shadow.umbraRx);
 
-  const umbraGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, UMBRA_RADII.rx);
-  umbraGrad.addColorStop(0, 'rgba(3, 4, 14, 0.86)');
-  umbraGrad.addColorStop(0.76, 'rgba(5, 7, 20, 0.78)');
-  umbraGrad.addColorStop(1, 'rgba(14, 12, 36, 0.52)');
+  const umbraGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, shadow.umbraRx);
+  umbraGrad.addColorStop(0, 'rgba(2, 3, 12, 0.92)');
+  umbraGrad.addColorStop(0.76, 'rgba(4, 6, 18, 0.86)');
+  umbraGrad.addColorStop(1, 'rgba(12, 10, 34, 0.68)');
   ctx.fillStyle = umbraGrad;
   ctx.beginPath();
-  ctx.arc(0, 0, UMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.arc(0, 0, shadow.umbraRx, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle violet-navy umbra rim separating dark umbra from lighter penumbra
-  ctx.strokeStyle = 'rgba(132, 96, 224, 0.52)';
-  ctx.lineWidth = 2;
+  // Crisp violet-gold umbra rim separating dark umbra from lighter penumbra
+  ctx.strokeStyle = isShadowMode
+    ? 'rgba(255, 214, 102, 0.85)'
+    : 'rgba(148, 110, 238, 0.68)';
+  ctx.lineWidth = isShadowMode ? 2.5 : 2;
   ctx.beginPath();
-  ctx.arc(0, 0, UMBRA_RADII.rx, 0, Math.PI * 2);
+  ctx.arc(0, 0, shadow.umbraRx, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
+
+  // Subtle zone tags inside penumbra and umbra for clear visual distinction
+  ctx.textAlign = 'center';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(218, 198, 255, 0.74)';
+  ctx.fillText('PENUMBRA', shadow.x, shadow.y - shadow.penumbraRy + 22);
+
+  ctx.fillStyle = 'rgba(164, 140, 232, 0.72)';
+  ctx.fillText('UMBRA', shadow.x, shadow.y + shadow.umbraRy - 14);
+
+  // Left/right shift arrow cues when adjusting shadow
+  if (isShadowMode) {
+    ctx.fillStyle = 'rgba(255, 214, 102, 0.9)';
+    ctx.font = '700 20px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('‹', shadow.x - shadow.umbraRx - 20, shadow.y + 7);
+    ctx.fillText('›', shadow.x + shadow.umbraRx + 20, shadow.y + 7);
+  }
 
   ctx.restore();
 }
 
 /**
- * Renders the golden sunlight beam streaming from the eclipse across the balcony floor.
+ * Renders the golden sunlight illumination and diagonal sunlight beam across the balcony floor.
  */
 function renderSunlightBeam(ctx, time) {
   ctx.save();
   traceBalconyPath(ctx, 4);
   ctx.clip();
+
+  // Warm ambient sunlight sheen across un-shadowed stone
+  const ambientSun = ctx.createLinearGradient(0, 64, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  ambientSun.addColorStop(0, 'rgba(255, 214, 112, 0.14)');
+  ambientSun.addColorStop(0.55, 'rgba(255, 196, 78, 0.08)');
+  ambientSun.addColorStop(1, 'rgba(245, 166, 56, 0.03)');
+  ctx.fillStyle = ambientSun;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
   const beamAngle = 0.67;
   const beamLength = 940;
@@ -498,9 +583,9 @@ function renderSunlightBeam(ctx, time) {
     ECLIPSE_POS.y,
     beamLength
   );
-  outerGrad.addColorStop(0, 'rgba(255, 220, 118, 0.30)');
-  outerGrad.addColorStop(0.45, 'rgba(255, 198, 76, 0.16)');
-  outerGrad.addColorStop(0.85, 'rgba(245, 166, 56, 0.05)');
+  outerGrad.addColorStop(0, 'rgba(255, 224, 128, 0.34)');
+  outerGrad.addColorStop(0.45, 'rgba(255, 202, 82, 0.18)');
+  outerGrad.addColorStop(0.85, 'rgba(245, 166, 56, 0.06)');
   outerGrad.addColorStop(1, 'rgba(245, 166, 56, 0)');
 
   ctx.fillStyle = outerGrad;
@@ -570,6 +655,12 @@ function renderSunlightBeam(ctx, time) {
     ctx.arc(mx, my, mote.radius, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Subtle zone tag inside the golden sunlight beam
+  ctx.fillStyle = 'rgba(255, 232, 152, 0.72)';
+  ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SUNLIGHT', 265, 224);
 
   ctx.restore();
 }
@@ -658,17 +749,101 @@ function renderDecorativeTelescope(ctx) {
 
 /**
  * Draws the dark observatory-dome backdrop, eclipse sky, stone balcony,
- * central walkway, decorative telescope, golden sunlight beam, and umbra/penumbra zones.
+ * central walkway, golden sunlight beam, movable umbra/penumbra zones, and decorative telescope.
  * @param {CanvasRenderingContext2D} ctx
  * @param {Array} stars
  * @param {number} time
+ * @param {ReturnType<typeof createShadowState>} [shadow]
+ * @param {boolean} [isShadowMode]
  */
-export function renderObservatoryBackdrop(ctx, stars, time) {
+export function renderObservatoryBackdrop(
+  ctx,
+  stars,
+  time,
+  shadow = DEFAULT_SHADOW,
+  isShadowMode = false
+) {
   renderEclipseSky(ctx, stars, time);
   renderBalconyArchitecture(ctx);
-  renderEclipseShadowZones(ctx);
   renderSunlightBeam(ctx, time);
+  renderEclipseShadowZones(ctx, shadow, isShadowMode);
   renderDecorativeTelescope(ctx);
+}
+
+/**
+ * Renders an unobtrusive on-screen indicator showing whether the player is
+ * moving their probe or adjusting the eclipse shadow, plus the current lighting zone.
+ */
+export function renderControlModeIndicator(
+  ctx,
+  { isShadowMode, shiftHeld, playerZone }
+) {
+  ctx.save();
+
+  // Center bottom pill: Control Mode Indicator
+  const pillW = 540;
+  const pillH = 26;
+  const pillX = (LOGICAL_WIDTH - pillW) * 0.5;
+  const pillY = LOGICAL_HEIGHT - 30;
+
+  ctx.fillStyle = 'rgba(8, 12, 30, 0.90)';
+  ctx.strokeStyle = isShadowMode ? '#ffd666' : '#73c7ff';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, pillX, pillY, pillW, pillH, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  // Status dot
+  ctx.fillStyle = isShadowMode ? '#ffd666' : '#8ef0ff';
+  ctx.beginPath();
+  ctx.arc(pillX + 18, pillY + pillH * 0.5, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 12px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = isShadowMode ? '#ffe79c' : '#d8f4ff';
+
+  const modeLabel = isShadowMode
+    ? shiftHeld
+      ? 'ADJUSTING SHADOW (Shift Held: A/D or ←/→ to Shift)'
+      : 'ADJUSTING SHADOW (A/D or ←/→ to Shift)  •  Tab / E: Move Player'
+    : 'MOVING PLAYER (WASD / Arrows)  •  Tab / E: Adjust Shadow';
+  ctx.fillText(modeLabel, LOGICAL_WIDTH * 0.5 + 8, pillY + pillH * 0.5 + 0.5);
+
+  // Bottom-left compact lighting zone badge (helps players see Sunlight vs Penumbra vs Umbra)
+  if (playerZone) {
+    const zoneColors = {
+      [LightingZone.SUNLIGHT]: { border: '#ffd666', text: '#ffe8a3', dot: '#ffd666' },
+      [LightingZone.PENUMBRA]: { border: '#b894ff', text: '#decbff', dot: '#b894ff' },
+      [LightingZone.UMBRA]: { border: '#7b5cd6', text: '#b5a2f2', dot: '#4d3696' },
+    };
+    const palette = zoneColors[playerZone] ?? zoneColors[LightingZone.SUNLIGHT];
+
+    const zW = 166;
+    const zH = 24;
+    const zX = 24;
+    const zY = LOGICAL_HEIGHT - 29;
+
+    ctx.fillStyle = 'rgba(8, 12, 30, 0.88)';
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1.25;
+    roundRect(ctx, zX, zY, zW, zH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = palette.dot;
+    ctx.beginPath();
+    ctx.arc(zX + 15, zY + zH * 0.5, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = palette.text;
+    ctx.fillText(`ZONE: ${playerZone}`, zX + 26, zY + zH * 0.5 + 0.5);
+  }
+
+  ctx.restore();
 }
 
 /**

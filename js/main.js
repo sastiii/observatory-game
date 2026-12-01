@@ -3,7 +3,10 @@ import {
   LOGICAL_WIDTH,
   LOGICAL_HEIGHT,
   createStarfield,
+  createShadowState,
+  getLightingZoneAt,
   renderObservatoryBackdrop,
+  renderControlModeIndicator,
   renderScannerBeam,
   renderBeacon,
   renderPlayer,
@@ -15,6 +18,7 @@ const LEVELS = [
     name: 'Sector I — Outer Aperture',
     playerStart: { x: 220, y: 540 },
     beacon: { x: 1050, y: 195, radius: 18 },
+    shadowStartX: 870,
     beam: {
       x: 640,
       y: 375,
@@ -29,6 +33,7 @@ const LEVELS = [
     name: 'Sector II — Zenith Meridian',
     playerStart: { x: 200, y: 190 },
     beacon: { x: 1070, y: 525, radius: 18 },
+    shadowStartX: 870,
     beam: {
       x: 640,
       y: 375,
@@ -48,10 +53,12 @@ const stars = createStarfield(120);
 const keys = new Set();
 let totalTime = 0;
 let levelIndex = 0;
+let controlMode = 'MOVE'; // 'MOVE' | 'SHADOW'
 
 const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
   beacon: { x: 1050, y: 195, radius: 18 },
+  shadow: createShadowState(870),
   beam: {
     x: 640,
     y: 375,
@@ -62,6 +69,14 @@ const world = {
   },
 };
 
+function isShiftHeld() {
+  return keys.has('ShiftLeft') || keys.has('ShiftRight');
+}
+
+function isShadowControlActive() {
+  return controlMode === 'SHADOW' || isShiftHeld();
+}
+
 function loadLevel(index) {
   const cfg = LEVELS[index];
   world.player.x = cfg.playerStart.x;
@@ -69,6 +84,11 @@ function loadLevel(index) {
   world.beacon.x = cfg.beacon.x;
   world.beacon.y = cfg.beacon.y;
   world.beacon.radius = cfg.beacon.radius;
+  const startShadowX = cfg.shadowStartX ?? 870;
+  world.shadow.x = startShadowX;
+  world.shadow.targetX = startShadowX;
+  world.shadow.isAdjusting = false;
+  controlMode = 'MOVE';
   world.beam.x = cfg.beam.x;
   world.beam.y = cfg.beam.y;
   world.beam.halfFov = cfg.beam.halfFov;
@@ -120,7 +140,7 @@ function renderHud(context) {
   context.fillStyle = 'rgba(145, 174, 216, 0.85)';
   context.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
   context.fillText(
-    `STATE: ${fsm.current}  |  WASD / Arrows: Move  |  Esc: Menu`,
+    `STATE: ${fsm.current}  |  Tab / E or Shift: Shadow  |  Esc: Menu`,
     LOGICAL_WIDTH - 28,
     34
   );
@@ -134,7 +154,7 @@ const fsm = new StateMachine(GameState.MENU, {
       loadLevel(levelIndex);
     },
     render(context) {
-      renderObservatoryBackdrop(context, stars, totalTime);
+      renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
       renderOverlayCard(context, {
         eyebrow: 'Observatory Dome',
         title: 'Nocturne Meridian',
@@ -160,15 +180,41 @@ const fsm = new StateMachine(GameState.MENU, {
       if (keys.has('ArrowUp') || keys.has('KeyW')) moveY -= 1;
       if (keys.has('ArrowDown') || keys.has('KeyS')) moveY += 1;
 
-      if (moveX !== 0 || moveY !== 0) {
-        const len = Math.hypot(moveX, moveY);
-        world.player.x += (moveX / len) * world.player.speed * dt;
-        world.player.y += (moveY / len) * world.player.speed * dt;
+      if (isShadowControlActive()) {
+        if (moveX !== 0) {
+          world.shadow.targetX = Math.max(
+            world.shadow.minX,
+            Math.min(
+              world.shadow.maxX,
+              world.shadow.targetX + moveX * world.shadow.speed * dt
+            )
+          );
+          world.shadow.isAdjusting = true;
+        } else {
+          world.shadow.isAdjusting = false;
+        }
+      } else {
+        world.shadow.isAdjusting = false;
+        if (moveX !== 0 || moveY !== 0) {
+          const len = Math.hypot(moveX, moveY);
+          world.player.x += (moveX / len) * world.player.speed * dt;
+          world.player.y += (moveY / len) * world.player.speed * dt;
+        }
+
+        const margin = world.player.radius + 20;
+        world.player.x = Math.max(
+          margin,
+          Math.min(LOGICAL_WIDTH - margin, world.player.x)
+        );
+        world.player.y = Math.max(
+          margin + 36,
+          Math.min(LOGICAL_HEIGHT - margin, world.player.y)
+        );
       }
 
-      const margin = world.player.radius + 20;
-      world.player.x = Math.max(margin, Math.min(LOGICAL_WIDTH - margin, world.player.x));
-      world.player.y = Math.max(margin + 36, Math.min(LOGICAL_HEIGHT - margin, world.player.y));
+      // Smoothly ease the eclipse shadow toward its target position every frame
+      const shadowEase = 1 - Math.exp(-12 * dt);
+      world.shadow.x += (world.shadow.targetX - world.shadow.x) * shadowEase;
 
       const cfg = LEVELS[levelIndex].beam;
       world.beam.angle = cfg.baseAngle + Math.sin(elapsed * cfg.sweepSpeed) * cfg.sweepArc;
@@ -188,17 +234,34 @@ const fsm = new StateMachine(GameState.MENU, {
       }
     },
     render(context) {
-      renderObservatoryBackdrop(context, stars, totalTime);
+      const shadowMode = isShadowControlActive();
+      const playerZone = getLightingZoneAt(
+        world.player.x,
+        world.player.y,
+        world.shadow
+      );
+      renderObservatoryBackdrop(
+        context,
+        stars,
+        totalTime,
+        world.shadow,
+        shadowMode
+      );
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);
       renderHud(context);
+      renderControlModeIndicator(context, {
+        isShadowMode: shadowMode,
+        shiftHeld: isShiftHeld(),
+        playerZone,
+      });
     },
   },
 
   [GameState.LEVEL_COMPLETE]: {
     render(context) {
-      renderObservatoryBackdrop(context, stars, totalTime);
+      renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);
@@ -214,7 +277,7 @@ const fsm = new StateMachine(GameState.MENU, {
 
   [GameState.CAUGHT]: {
     render(context) {
-      renderObservatoryBackdrop(context, stars, totalTime);
+      renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
       renderScannerBeam(context, world.beam);
       renderBeacon(context, world.beacon, totalTime);
       renderPlayer(context, world.player);
@@ -230,7 +293,7 @@ const fsm = new StateMachine(GameState.MENU, {
 
   [GameState.VICTORY]: {
     render(context) {
-      renderObservatoryBackdrop(context, stars, totalTime);
+      renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
       renderOverlayCard(context, {
         eyebrow: 'All Sectors Cleared',
         title: 'Dome Alignment Complete',
@@ -264,7 +327,7 @@ function handleConfirmAction() {
 
 window.addEventListener('keydown', (event) => {
   if (
-    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
+    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(
       event.code
     )
   ) {
@@ -275,7 +338,12 @@ window.addEventListener('keydown', (event) => {
 
   if (event.repeat) return;
 
-  if (event.code === 'Enter' || event.code === 'Space') {
+  if (
+    (event.code === 'Tab' || event.code === 'KeyE') &&
+    fsm.current === GameState.PLAYING
+  ) {
+    controlMode = controlMode === 'MOVE' ? 'SHADOW' : 'MOVE';
+  } else if (event.code === 'Enter' || event.code === 'Space') {
     handleConfirmAction();
   } else if (event.code === 'Escape' && fsm.current !== GameState.MENU) {
     fsm.transition(GameState.MENU);
