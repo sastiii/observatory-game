@@ -1058,6 +1058,33 @@ export function renderCountdownTimer(ctx, timeRemaining, time = 0) {
 }
 
 /**
+ * Renders the player's cumulative score pill beside the countdown timer.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} score
+ */
+export function renderScoreBadge(ctx, score) {
+  const w = 114;
+  const h = 24;
+  const x = LOGICAL_WIDTH - 26 - 250 - 10 - 110 - 10 - w;
+  const y = 48;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 12, 30, 0.88)';
+  ctx.strokeStyle = 'rgba(124, 242, 194, 0.48)';
+  ctx.lineWidth = 1.25;
+  roundRect(ctx, x, y, w, h, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#9ff5d4';
+  ctx.fillText(`SCORE ${score}`, x + w * 0.5, y + h * 0.5 + 0.5);
+  ctx.restore();
+}
+
+/**
  * Draws the bimetallic strip apparatus on the observatory balcony.
  * The strip bends smoothly according to temperature (0..100).
  * @param {CanvasRenderingContext2D} ctx

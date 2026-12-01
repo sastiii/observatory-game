@@ -28,6 +28,7 @@ import {
   renderSentry,
   renderNoiseMeter,
   renderCountdownTimer,
+  renderScoreBadge,
   renderWarningBanner,
   renderControlModeIndicator,
   renderMenuButton,
@@ -121,6 +122,8 @@ let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | 'RESTART' | 'L
 let playerMoveTarget = null;
 let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE' | 'TIMEOUT'
 let tutorialOpen = false;
+let totalScore = 0;
+let lastLevelResult = null;
 
 const world = {
   player: { x: 220, y: 540, radius: 12, speed: 290 },
@@ -130,6 +133,7 @@ const world = {
   circuit: createCircuitState(),
   sentry: createSentryState(LEVELS[0].sentry),
   noise: createNoiseState(),
+  maxNoiseReached: 0,
   timeRemaining: LEVEL_DURATION_SECONDS,
   beam: {
     x: 640,
@@ -300,6 +304,7 @@ function loadLevel(index) {
   world.circuit = createCircuitState(cfg.latch.x, cfg.latch.y);
   world.sentry = createSentryState(cfg.sentry);
   world.noise = createNoiseState();
+  world.maxNoiseReached = 0;
   world.timeRemaining = LEVEL_DURATION_SECONDS;
   caughtReason = 'SCANNER';
   controlMode = 'MOVE';
@@ -314,7 +319,29 @@ function loadLevel(index) {
   world.beam.alert = false;
 }
 
+function recordLevelCompletionScore() {
+  const timeLeft = Math.max(0, world.timeRemaining);
+  const peakNoise = Math.round(world.maxNoiseReached);
+  const baseScore = 1000;
+  const timeBonus = Math.round(timeLeft * 15);
+  const stealthBonus = Math.round((100 - peakNoise) * 8);
+  const levelScore = baseScore + timeBonus + stealthBonus;
+  totalScore += levelScore;
+  lastLevelResult = {
+    levelScore,
+    baseScore,
+    timeBonus,
+    stealthBonus,
+    timeLeft: Math.round(timeLeft),
+    peakNoise,
+  };
+}
+
 function restartCurrentLevel() {
+  if (fsm.current === GameState.LEVEL_COMPLETE && lastLevelResult) {
+    totalScore = Math.max(0, totalScore - lastLevelResult.levelScore);
+    lastLevelResult = null;
+  }
   if (fsm.current === GameState.PLAYING) {
     loadLevel(levelIndex);
   } else {
@@ -386,6 +413,8 @@ const fsm = new StateMachine(GameState.MENU, {
   [GameState.MENU]: {
     onEnter() {
       levelIndex = 0;
+      totalScore = 0;
+      lastLevelResult = null;
       tutorialOpen = false;
       loadLevel(levelIndex);
     },
@@ -413,6 +442,8 @@ const fsm = new StateMachine(GameState.MENU, {
     onEnter(prevState) {
       if (prevState === GameState.MENU || prevState === GameState.VICTORY) {
         levelIndex = 0;
+        totalScore = 0;
+        lastLevelResult = null;
       }
       loadLevel(levelIndex);
     },
@@ -498,6 +529,7 @@ const fsm = new StateMachine(GameState.MENU, {
         shadowAdjusting: isShadowControlActive() && moveX !== 0,
         playerMoving,
       });
+      world.maxNoiseReached = Math.max(world.maxNoiseReached, world.noise.level);
 
       world.timeRemaining = Math.max(0, world.timeRemaining - dt);
       if (world.timeRemaining <= 0) {
@@ -541,10 +573,14 @@ const fsm = new StateMachine(GameState.MENU, {
       if (isPlayerAtBeacon()) {
         if (!world.circuit.activated) {
           world.circuit.lockedHintTimer = Math.max(world.circuit.lockedHintTimer, 0.4);
-        } else if (levelIndex + 1 < LEVELS.length) {
-          fsm.transition(GameState.LEVEL_COMPLETE);
         } else {
-          fsm.transition(GameState.VICTORY);
+          recordLevelCompletionScore();
+          playCircuitActivatedSound();
+          if (levelIndex + 1 < LEVELS.length) {
+            fsm.transition(GameState.LEVEL_COMPLETE);
+          } else {
+            fsm.transition(GameState.VICTORY);
+          }
         }
       }
     },
@@ -581,6 +617,7 @@ const fsm = new StateMachine(GameState.MENU, {
         true,
         hoveredControl === 'RESTART'
       );
+      renderScoreBadge(context, totalScore);
       renderCountdownTimer(context, world.timeRemaining, totalTime);
       renderNoiseMeter(context, world.noise, totalTime);
       renderWarningBanner(
@@ -618,11 +655,27 @@ const fsm = new StateMachine(GameState.MENU, {
       renderSentry(context, world.sentry, totalTime);
       renderBeacon(context, world.beacon, totalTime, world.circuit.activated);
       renderPlayer(context, world.player);
+      const res = lastLevelResult ?? {
+        levelScore: 0,
+        timeLeft: Math.round(world.timeRemaining),
+        peakNoise: Math.round(world.maxNoiseReached),
+      };
       renderOverlayCard(context, {
         eyebrow: LEVELS[levelIndex].name,
         title: 'Sector Cleared',
-        subtitle: 'Telemetry synchronized without triggering the dome optical sweep.',
-        prompt: 'Press Enter, Space, or Click for Next Sector',
+        subtitle: 'Circuit stabilized and beacon telemetry synchronized.',
+        stats: [
+          `Time Left: ${res.timeLeft}s`,
+          `Peak Noise: ${res.peakNoise}/100`,
+          `Sector: +${res.levelScore}`,
+          `Total: ${totalScore}`,
+        ],
+        buttons: [
+          { id: 'NEXT', label: 'Next Level (Enter)', accent: '#7cf2c2' },
+          { id: 'RETRY', label: 'Restart Level (R)', accent: '#ffd666' },
+          { id: 'MENU', label: 'Main Menu (Esc)', accent: '#73c7ff' },
+        ],
+        hoveredButtonId: hoveredControl,
         accent: '#ffd666',
       });
       renderMenuButton(context, hoveredControl === 'MENU');
@@ -689,11 +742,25 @@ const fsm = new StateMachine(GameState.MENU, {
   [GameState.VICTORY]: {
     render(context) {
       renderObservatoryBackdrop(context, stars, totalTime, world.shadow, false);
+      const res = lastLevelResult ?? {
+        levelScore: 0,
+        timeLeft: Math.round(world.timeRemaining),
+        peakNoise: Math.round(world.maxNoiseReached),
+      };
       renderOverlayCard(context, {
-        eyebrow: 'All Sectors Cleared',
-        title: 'Dome Alignment Complete',
-        subtitle: 'Every celestial beacon inside the observatory dome is online.',
-        prompt: 'Press Enter, Space, or Click to Play Again  |  Esc for Menu',
+        eyebrow: 'All Observatory Sectors Cleared',
+        title: 'Final Victory',
+        subtitle: 'Every eclipse bimetallic circuit and celestial beacon is online!',
+        stats: [
+          `Final Sector: +${res.levelScore}`,
+          `Time Left: ${res.timeLeft}s`,
+          `Total Score: ${totalScore}`,
+        ],
+        buttons: [
+          { id: 'PLAY_AGAIN', label: 'Play Again (Enter)', accent: '#7cf2c2' },
+          { id: 'MENU', label: 'Main Menu (Esc)', accent: '#73c7ff' },
+        ],
+        hoveredButtonId: hoveredControl,
         accent: '#7cf2c2',
       });
       renderMenuButton(context, hoveredControl === 'MENU');
@@ -749,6 +816,20 @@ function getHoveredControlId(pt) {
     if (isPointInRect(pt.x, pt.y, tutRect)) return 'TUTORIAL';
     return 'OVERLAY';
   }
+  if (fsm.current === GameState.LEVEL_COMPLETE) {
+    const [nextRect, retryRect, menuRect] = getOverlayButtonRects(3, 306);
+    if (isPointInRect(pt.x, pt.y, nextRect)) return 'NEXT';
+    if (isPointInRect(pt.x, pt.y, retryRect)) return 'RETRY';
+    if (isPointInRect(pt.x, pt.y, menuRect)) return 'MENU';
+    return 'OVERLAY';
+  }
+  if (fsm.current === GameState.VICTORY) {
+    const [againRect, menuRect] = getOverlayButtonRects(2, 306);
+    if (isPointInRect(pt.x, pt.y, againRect)) return 'PLAY_AGAIN';
+    if (isPointInRect(pt.x, pt.y, menuRect)) return 'MENU';
+    return 'OVERLAY';
+  }
+
   if (fsm.current === GameState.CAUGHT) {
     const [retryRect, menuRect] = getOverlayButtonRects(2, 306);
     if (isPointInRect(pt.x, pt.y, retryRect)) return 'RETRY';
@@ -803,6 +884,32 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
 
+  if (fsm.current === GameState.LEVEL_COMPLETE) {
+    const [nextRect, retryRect, menuRect] = getOverlayButtonRects(3, 306);
+    if (isPointInRect(pt.x, pt.y, menuRect)) {
+      fsm.transition(GameState.MENU);
+    } else if (isPointInRect(pt.x, pt.y, retryRect)) {
+      restartCurrentLevel();
+    } else if (isPointInRect(pt.x, pt.y, nextRect)) {
+      handleConfirmAction();
+    } else {
+      handleConfirmAction();
+    }
+    return;
+  }
+
+  if (fsm.current === GameState.VICTORY) {
+    const [againRect, menuRect] = getOverlayButtonRects(2, 306);
+    if (isPointInRect(pt.x, pt.y, menuRect)) {
+      fsm.transition(GameState.MENU);
+    } else if (isPointInRect(pt.x, pt.y, againRect)) {
+      handleConfirmAction();
+    } else {
+      handleConfirmAction();
+    }
+    return;
+  }
+
   if (fsm.current === GameState.CAUGHT) {
     const [retryRect, menuRect] = getOverlayButtonRects(2, 306);
     if (isPointInRect(pt.x, pt.y, menuRect)) {
@@ -828,7 +935,7 @@ canvas.addEventListener('pointerdown', (event) => {
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) {
     activePointerAction = 'COOL';
     stepShadowToward(world.strip.x, 165);
-    addNoise(5);
+    addNoise(5 * (LEVELS[levelIndex].noiseMultiplier ?? 1));
     playActionTickSound(false);
     return;
   }
