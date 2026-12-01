@@ -1166,27 +1166,35 @@ export function renderCountdownTimer(ctx, timeRemaining, time = 0) {
   const y = 48;
 
   ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 8;
   const pulse = isCritical ? 0.65 + 0.35 * Math.sin(time * 10) : 1;
   ctx.fillStyle = isCritical
-    ? 'rgba(42, 14, 24, 0.92)'
+    ? 'rgba(42, 14, 24, 0.94)'
     : isLow
-      ? 'rgba(38, 28, 12, 0.90)'
-      : 'rgba(8, 12, 30, 0.88)';
+      ? 'rgba(38, 28, 12, 0.92)'
+      : 'rgba(8, 12, 30, 0.90)';
   ctx.strokeStyle = isCritical
     ? `rgba(255, 96, 120, ${pulse.toFixed(3)})`
     : isLow
       ? '#ffd666'
-      : 'rgba(130, 168, 224, 0.45)';
+      : 'rgba(130, 168, 224, 0.48)';
   ctx.lineWidth = isCritical || isLow ? 1.6 : 1.25;
   roundRect(ctx, x, y, w, h, 12);
   ctx.fill();
   ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Subtle time-remaining progress underline
+  const timeFrac = Math.max(0, Math.min(1, clamped / 90));
+  ctx.fillStyle = isCritical ? '#ff5a76' : isLow ? '#ffd666' : 'rgba(115, 199, 255, 0.55)';
+  ctx.fillRect(x + 12, y + h - 3.5, (w - 24) * timeFrac, 2);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '700 11.5px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = isCritical ? '#ff94a8' : isLow ? '#ffe494' : '#dce8ff';
-  ctx.fillText(`TIME ${formatted}`, x + w * 0.5, y + h * 0.5 + 0.5);
+  ctx.fillText(`TIME ${formatted}`, x + w * 0.5, y + h * 0.5 - 0.5);
   ctx.restore();
 }
 
@@ -1202,12 +1210,15 @@ export function renderScoreBadge(ctx, score) {
   const y = 48;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(8, 12, 30, 0.88)';
-  ctx.strokeStyle = 'rgba(124, 242, 194, 0.48)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = 'rgba(8, 12, 30, 0.90)';
+  ctx.strokeStyle = 'rgba(124, 242, 194, 0.52)';
   ctx.lineWidth = 1.25;
   roundRect(ctx, x, y, w, h, 12);
   ctx.fill();
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1426,8 +1437,10 @@ export function renderTemperatureMeter(ctx, strip, time = 0) {
     );
   }
 
-  // Outer panel pill
-  ctx.fillStyle = inTarget ? 'rgba(10, 26, 36, 0.94)' : 'rgba(8, 12, 30, 0.90)';
+  // Outer panel pill with subtle depth shadow
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = inTarget ? 'rgba(10, 26, 36, 0.94)' : 'rgba(8, 12, 30, 0.92)';
   ctx.strokeStyle = inTarget
     ? '#7cf2c2'
     : strip.zone === LightingZone.SUNLIGHT
@@ -1439,6 +1452,7 @@ export function renderTemperatureMeter(ctx, strip, time = 0) {
   roundRect(ctx, panel.x, panel.y, panel.w, panel.h, 13);
   ctx.fill();
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
   // Numeric temperature on left
   ctx.textAlign = 'left';
@@ -2086,23 +2100,34 @@ export function renderNoiseMeter(ctx, noise, time = 0) {
   const panelY = 48;
 
   ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 8;
 
   const pulse = isHigh ? 0.65 + 0.35 * Math.sin(time * 9) : 1;
-  ctx.fillStyle = isHigh ? 'rgba(38, 14, 24, 0.92)' : 'rgba(8, 12, 30, 0.88)';
+  ctx.fillStyle = isHigh ? 'rgba(38, 14, 24, 0.94)' : 'rgba(8, 12, 30, 0.90)';
   ctx.strokeStyle = isHigh
     ? `rgba(255, 112, 132, ${pulse.toFixed(3)})`
-    : 'rgba(130, 168, 224, 0.45)';
-  ctx.lineWidth = isHigh ? 1.8 : 1.25;
+    : noise.makingNoise
+      ? '#ffd666'
+      : 'rgba(130, 168, 224, 0.48)';
+  ctx.lineWidth = isHigh || noise.makingNoise ? 1.7 : 1.25;
   roundRect(ctx, panelX, panelY, panelW, panelH, 12);
   ctx.fill();
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
-  // Label on left
+  // Label on left with active pulse dot when generating noise
+  if (noise.makingNoise) {
+    ctx.fillStyle = isHigh ? '#ff7084' : '#ffd666';
+    ctx.beginPath();
+    ctx.arc(panelX + 10, panelY + panelH * 0.5, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = '700 10.5px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = isHigh ? '#ff94a8' : '#cfe2ff';
-  ctx.fillText('NOISE', panelX + 12, panelY + panelH * 0.5 + 0.5);
+  ctx.fillText('NOISE', panelX + (noise.makingNoise ? 17 : 12), panelY + panelH * 0.5 + 0.5);
 
   // Visual meter track
   const barX = panelX + 56;
