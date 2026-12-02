@@ -29,6 +29,7 @@ import {
   createNoiseState,
   isStripInTargetRange,
   getLightingZoneAt,
+  clampToBalconyBounds,
   renderObservatoryBackdrop,
   renderCircuitSystem,
   renderBimetallicStrip,
@@ -403,7 +404,8 @@ function togglePause(forceState = null) {
 }
 
 function configureCanvasScale() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rawDpr = Number(window.devicePixelRatio);
+  const dpr = Number.isFinite(rawDpr) && rawDpr > 0 ? Math.min(Math.max(rawDpr, 1), 2) : 1;
   canvas.width = LOGICAL_WIDTH * dpr;
   canvas.height = LOGICAL_HEIGHT * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -566,15 +568,13 @@ const fsm = new StateMachine(GameState.MENU, {
           }
         }
 
-        const margin = world.player.radius + 20;
-        world.player.x = Math.max(
-          margin,
-          Math.min(LOGICAL_WIDTH - margin, world.player.x)
+        const clamped = clampToBalconyBounds(
+          world.player.x,
+          world.player.y,
+          world.player.radius + 10
         );
-        world.player.y = Math.max(
-          margin + 36,
-          Math.min(LOGICAL_HEIGHT - margin, world.player.y)
-        );
+        world.player.x = clamped.x;
+        world.player.y = clamped.y;
       }
 
       // Smoothly ease the eclipse shadow toward its target position every frame
@@ -1109,12 +1109,14 @@ canvas.addEventListener('pointerdown', (event) => {
       Math.min(world.shadow.maxX, pt.x)
     );
   } else {
-    const margin = world.player.radius + 20;
-    playerMoveTarget = {
-      x: Math.max(margin, Math.min(LOGICAL_WIDTH - margin, pt.x)),
-      y: Math.max(margin + 36, Math.min(LOGICAL_HEIGHT - margin, pt.y)),
-    };
+    playerMoveTarget = clampToBalconyBounds(pt.x, pt.y, world.player.radius + 10);
   }
+});
+
+canvas.addEventListener('pointerleave', () => {
+  hoveredControl = null;
+  activePointerAction = null;
+  canvas.style.cursor = 'default';
 });
 
 window.addEventListener('pointerup', () => {
@@ -1215,6 +1217,15 @@ window.addEventListener('keyup', (event) => {
 window.addEventListener('blur', () => {
   keys.clear();
   activePointerAction = null;
+  if (fsm.current === GameState.PLAYING) {
+    togglePause(true);
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && fsm.current === GameState.PLAYING) {
+    togglePause(true);
+  }
 });
 
 window.addEventListener('resize', configureCanvasScale);

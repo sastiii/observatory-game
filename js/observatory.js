@@ -65,6 +65,44 @@ const BALCONY_BOUNDS = {
   chamferY: 121,
 };
 
+/**
+ * Clamps a point (x, y) inside the chamfered octagonal observatory balcony terrace.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} [margin]
+ * @returns {{ x: number, y: number }}
+ */
+export function clampToBalconyBounds(x, y, margin = 20) {
+  const l = BALCONY_BOUNDS.left + margin;
+  const r = BALCONY_BOUNDS.right - margin;
+  const t = BALCONY_BOUNDS.top + margin;
+  const b = BALCONY_BOUNDS.bottom - margin;
+  const cx = Math.max(24, BALCONY_BOUNDS.chamferX - margin * 0.45);
+  const cy = Math.max(24, BALCONY_BOUNDS.chamferY - margin * 0.45);
+
+  let px = Math.max(l, Math.min(r, x));
+  let py = Math.max(t, Math.min(b, y));
+
+  const corners = [
+    { u: (px - l) / cx, v: (py - t) / cy, apply: (u, v) => { px = l + u * cx; py = t + v * cy; } },
+    { u: (r - px) / cx, v: (py - t) / cy, apply: (u, v) => { px = r - u * cx; py = t + v * cy; } },
+    { u: (r - px) / cx, v: (b - py) / cy, apply: (u, v) => { px = r - u * cx; py = b - v * cy; } },
+    { u: (px - l) / cx, v: (b - py) / cy, apply: (u, v) => { px = l + u * cx; py = b - v * cy; } },
+  ];
+
+  for (const corner of corners) {
+    if (corner.u + corner.v < 1) {
+      const shift = (1 - corner.u - corner.v) * 0.5;
+      const u = Math.max(0, Math.min(1, corner.u + shift));
+      const v = 1 - u;
+      corner.apply(u, v);
+      break;
+    }
+  }
+
+  return { x: px, y: py };
+}
+
 const SUNLIGHT_MOTES = createSunlightMotes(20);
 
 function createSunlightMotes(count) {
