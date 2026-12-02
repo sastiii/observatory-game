@@ -49,6 +49,25 @@ import {
 } from './observatory.js';
 
 const LEVEL_DURATION_SECONDS = 90;
+const BEST_SCORE_STORAGE_KEY = 'observatory_best_score';
+
+function loadBestScore() {
+  try {
+    const raw = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
+    const parsed = Number.parseInt(raw || '0', 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestScore(score) {
+  try {
+    window.localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.max(0, Math.round(score))));
+  } catch {
+    // Ignore storage quota / privacy mode restrictions
+  }
+}
 
 const STRIP_TEMP_RATES = Object.freeze({
   [LightingZone.SUNLIGHT]: 12,
@@ -132,6 +151,7 @@ let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE' | 'TIMEOUT'
 let tutorialOpen = false;
 let paused = false;
 let totalScore = 0;
+let bestScore = loadBestScore();
 let lastLevelResult = null;
 
 const world = {
@@ -347,6 +367,10 @@ function recordLevelCompletionScore() {
   const stealthBonus = Math.round((100 - peakNoise) * 8);
   const levelScore = baseScore + timeBonus + stealthBonus;
   totalScore += levelScore;
+  if (totalScore > bestScore) {
+    bestScore = totalScore;
+    saveBestScore(bestScore);
+  }
   lastLevelResult = {
     levelScore,
     baseScore,
@@ -452,15 +476,19 @@ const fsm = new StateMachine(GameState.MENU, {
       if (tutorialOpen) {
         renderTutorialOverlay(context, hoveredControl);
       } else {
+        const menuStats = [
+          'Move: WASD / Click',
+          'H / C: Heat & Cool',
+          'F: Latch  |  P: Pause',
+        ];
+        if (bestScore > 0) {
+          menuStats.push(`Best: ${bestScore}`);
+        }
         renderOverlayCard(context, {
           eyebrow: 'Observatory Dome',
           title: 'Nocturne Meridian',
           subtitle: 'Balance eclipse shadows, latch the 65–75 circuit, avoid sentry & scanner.',
-          stats: [
-            'Move: WASD / Click',
-            'Heat: H  •  Cool: C',
-            'Shadow: Tab/E  •  Latch: F',
-          ],
+          stats: menuStats,
           buttons: [
             { id: 'START', label: 'Start Game (Enter)', accent: '#7cf2c2' },
             { id: 'TUTORIAL', label: 'Tutorial (T)', accent: '#ffd666' },
@@ -830,7 +858,8 @@ const fsm = new StateMachine(GameState.MENU, {
         stats: [
           `Final Sector: +${res.levelScore}`,
           `Time Left: ${res.timeLeft}s`,
-          `Total Score: ${totalScore}`,
+          `Total: ${totalScore}`,
+          `Best: ${bestScore}`,
         ],
         buttons: [
           { id: 'PLAY_AGAIN', label: 'Play Again (Enter)', accent: '#7cf2c2' },
