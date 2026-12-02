@@ -1,8 +1,8 @@
 :root {
-  --bg-void: #04070f;
-  --bg-dome: #091122;
-  --border-brass: rgba(130, 168, 224, 0.24);
-  --glow-cyan: rgba(94, 194, 255, 0.16);
+  --bg-void: #040611;
+  --bg-dome: #090e24;
+  --border-brass: rgba(164, 138, 232, 0.34);
+  --glow-cyan: rgba(132, 92, 230, 0.22);
   --text-muted: #7f95b8;
 }
 
@@ -37,6 +37,8 @@ body {
 .dome-frame {
   position: relative;
   width: min(100%, calc((100dvh - clamp(16px, 4vw, 48px)) * 16 / 9));
+  max-width: 100%;
+  max-height: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 12px;
   border: 1px solid var(--border-brass);
@@ -44,6 +46,14 @@ body {
   box-shadow:
     0 24px 64px rgba(0, 0, 0, 0.72),
     0 0 48px var(--glow-cyan);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.dome-frame:focus-within {
+  border-color: rgba(255, 214, 102, 0.55);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.78),
+    0 0 56px rgba(154, 114, 240, 0.28);
 }
 
 #game-canvas {
@@ -52,5 +62,8 @@ body {
   height: 100%;
   background-color: var(--bg-dome);
   image-rendering: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   outline: none;
 }

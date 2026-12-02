@@ -821,6 +821,9 @@ function handleConfirmAction() {
 
 function getCanvasLogicalPoint(event) {
   const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) {
+    return { x: 0, y: 0 };
+  }
   return {
     x: ((event.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
     y: ((event.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
@@ -889,6 +892,7 @@ canvas.addEventListener('pointermove', (event) => {
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
+  canvas.focus({ preventScroll: true });
   const pt = getCanvasLogicalPoint(event);
 
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.muteBtn)) {
@@ -1100,8 +1104,13 @@ window.addEventListener('blur', () => {
 });
 
 window.addEventListener('resize', configureCanvasScale);
+if (typeof ResizeObserver !== 'undefined') {
+  const observer = new ResizeObserver(configureCanvasScale);
+  observer.observe(canvas);
+}
 
 configureCanvasScale();
+canvas.focus({ preventScroll: true });
 
 let lastTimestamp = performance.now();
 
