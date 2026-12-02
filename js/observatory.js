@@ -870,6 +870,7 @@ export const HUD_RECTS = Object.freeze({
   modePill: { x: 378, y: LOGICAL_HEIGHT - 30, w: 472, h: 26 },
   tempPanel: { x: 860, y: LOGICAL_HEIGHT - 30, w: 396, h: 26 },
   muteBtn: { x: 966, y: 14, w: 94, h: 28 },
+  pauseBtn: { x: 874, y: 14, w: 84, h: 28 },
   restartBtn: { x: 1068, y: 14, w: 92, h: 28 },
   menuBtn: { x: 1168, y: 14, w: 86, h: 28 },
 });
@@ -1113,11 +1114,44 @@ export function renderControlModeIndicator(
 /**
  * Renders the top-right clickable Menu and Restart buttons.
  */
-export function renderMenuButton(ctx, isHovered = false, showRestart = false, restartHovered = false) {
+export function renderMenuButton(
+  ctx,
+  isHovered = false,
+  showRestart = false,
+  restartHovered = false,
+  showPause = false,
+  pauseHovered = false,
+  isPaused = false
+) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '600 11px "Inter", "Segoe UI", system-ui, sans-serif';
+
+  if (showPause) {
+    const pr = HUD_RECTS.pauseBtn;
+    ctx.fillStyle = pauseHovered
+      ? 'rgba(28, 38, 78, 0.95)'
+      : isPaused
+        ? 'rgba(24, 52, 74, 0.95)'
+        : 'rgba(10, 15, 36, 0.85)';
+    ctx.strokeStyle = pauseHovered
+      ? '#7cf2c2'
+      : isPaused
+        ? '#7cf2c2'
+        : 'rgba(115, 199, 255, 0.5)';
+    ctx.lineWidth = pauseHovered || isPaused ? 1.6 : 1.2;
+    roundRect(ctx, pr.x, pr.y, pr.w, pr.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = pauseHovered || isPaused ? '#ffffff' : '#bce6ff';
+    ctx.fillText(
+      isPaused ? 'Resume (P)' : 'Pause (P)',
+      pr.x + pr.w * 0.5,
+      pr.y + pr.h * 0.5 + 0.5
+    );
+  }
 
   if (showRestart) {
     const rr = HUD_RECTS.restartBtn;

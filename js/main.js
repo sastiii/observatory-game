@@ -130,6 +130,7 @@ let hoveredControl = null; // 'HEAT' | 'COOL' | 'MODE' | 'MENU' | 'RESTART' | 'L
 let playerMoveTarget = null;
 let caughtReason = 'SCANNER'; // 'SCANNER' | 'SENTRY' | 'NOISE' | 'TIMEOUT'
 let tutorialOpen = false;
+let paused = false;
 let totalScore = 0;
 let lastLevelResult = null;
 
@@ -325,6 +326,7 @@ function loadLevel(index) {
   world.maxNoiseReached = 0;
   world.timeRemaining = LEVEL_DURATION_SECONDS;
   caughtReason = 'SCANNER';
+  paused = false;
   controlMode = 'MOVE';
   activePointerAction = null;
   playerMoveTarget = null;
@@ -364,6 +366,15 @@ function restartCurrentLevel() {
     loadLevel(levelIndex);
   } else {
     fsm.transition(GameState.PLAYING);
+  }
+}
+
+function togglePause(forceState = null) {
+  if (fsm.current !== GameState.PLAYING) return;
+  paused = forceState === null ? !paused : Boolean(forceState);
+  activePointerAction = null;
+  if (paused) {
+    keys.clear();
   }
 }
 
@@ -420,8 +431,8 @@ function renderHud(context) {
   context.fillStyle = 'rgba(145, 174, 216, 0.85)';
   context.font = '500 12px "Inter", "Segoe UI", system-ui, sans-serif';
   context.fillText(
-    `H: Heat  |  C: Cool  |  F: Latch  |  Tab / E: Shadow`,
-    HUD_RECTS.muteBtn.x - 14,
+    'H: Heat | C: Cool | F: Latch | Tab: Shadow',
+    HUD_RECTS.pauseBtn.x - 14,
     30
   );
   context.restore();
@@ -472,6 +483,8 @@ const fsm = new StateMachine(GameState.MENU, {
       loadLevel(levelIndex);
     },
     update(dt, elapsed) {
+      if (paused) return;
+
       let moveX = 0;
       let moveY = 0;
       if (keys.has('ArrowLeft') || keys.has('KeyA')) moveX -= 1;
@@ -642,7 +655,10 @@ const fsm = new StateMachine(GameState.MENU, {
         context,
         hoveredControl === 'MENU',
         true,
-        hoveredControl === 'RESTART'
+        hoveredControl === 'RESTART',
+        true,
+        hoveredControl === 'PAUSE',
+        paused
       );
       renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
       renderScoreBadge(context, totalScore);
@@ -665,6 +681,36 @@ const fsm = new StateMachine(GameState.MENU, {
         hoveredControl,
       });
       renderTemperatureMeter(context, world.strip, totalTime);
+
+      if (paused) {
+        renderOverlayCard(context, {
+          eyebrow: LEVELS[levelIndex].name,
+          title: 'Simulation Paused',
+          subtitle: 'Observatory dome timer, thermal physics, and sentry patrol are suspended.',
+          stats: [
+            `Time Left: ${Math.ceil(world.timeRemaining)}s`,
+            `Strip: ${Math.round(world.strip.temp)}°`,
+            `Noise: ${Math.round(world.noise.level)}/100`,
+          ],
+          buttons: [
+            { id: 'RESUME', label: 'Resume (P)', accent: '#7cf2c2' },
+            { id: 'RETRY', label: 'Restart Level (R)', accent: '#ffd666' },
+            { id: 'MENU', label: 'Main Menu (Esc)', accent: '#73c7ff' },
+          ],
+          hoveredButtonId: hoveredControl,
+          accent: '#73c7ff',
+        });
+        renderMenuButton(
+          context,
+          hoveredControl === 'MENU',
+          true,
+          hoveredControl === 'RESTART',
+          true,
+          hoveredControl === 'PAUSE',
+          paused
+        );
+        renderMuteButton(context, isMuted(), hoveredControl === 'MUTE');
+      }
     },
   },
 
@@ -876,7 +922,15 @@ function getHoveredControlId(pt) {
   if (fsm.current !== GameState.PLAYING) {
     return 'OVERLAY';
   }
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.pauseBtn)) return 'PAUSE';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.restartBtn)) return 'RESTART';
+  if (paused) {
+    const [resumeRect, retryRect, menuRect] = getOverlayButtonRects(3, 306);
+    if (isPointInRect(pt.x, pt.y, resumeRect)) return 'RESUME';
+    if (isPointInRect(pt.x, pt.y, retryRect)) return 'RETRY';
+    if (isPointInRect(pt.x, pt.y, menuRect)) return 'MENU';
+    return 'OVERLAY';
+  }
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.coolBtn)) return 'COOL';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.heatBtn)) return 'HEAT';
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.modePill)) return 'MODE';
@@ -970,8 +1024,25 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
 
+  if (isPointInRect(pt.x, pt.y, HUD_RECTS.pauseBtn)) {
+    togglePause();
+    return;
+  }
+
   if (isPointInRect(pt.x, pt.y, HUD_RECTS.restartBtn)) {
     restartCurrentLevel();
+    return;
+  }
+
+  if (paused) {
+    const [resumeRect, retryRect, menuRect] = getOverlayButtonRects(3, 306);
+    if (isPointInRect(pt.x, pt.y, menuRect)) {
+      fsm.transition(GameState.MENU);
+    } else if (isPointInRect(pt.x, pt.y, retryRect)) {
+      restartCurrentLevel();
+    } else if (isPointInRect(pt.x, pt.y, resumeRect)) {
+      togglePause(false);
+    }
     return;
   }
 
@@ -1044,6 +1115,20 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (fsm.current === GameState.PLAYING) {
+    if (event.code === 'KeyP') {
+      togglePause();
+      return;
+    }
+    if (paused) {
+      if (event.code === 'KeyR') {
+        restartCurrentLevel();
+      } else if (event.code === 'Enter' || event.code === 'Space') {
+        togglePause(false);
+      } else if (event.code === 'Escape') {
+        fsm.transition(GameState.MENU);
+      }
+      return;
+    }
     if (event.code === 'Tab' || event.code === 'KeyE') {
       controlMode = controlMode === 'MOVE' ? 'SHADOW' : 'MOVE';
       playerMoveTarget = null;
